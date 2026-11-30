@@ -1003,10 +1003,9 @@
     });
   }
 
-  // ===== ไฟล์แนบแท็บ 1: ถ่ายรูป/เลือกไฟล์, ย่อรูปด้วย canvas ก่อนส่ง, ตรวจ PDF ไม่เกิน 10 MB =====
-  const ATTACH_MAX_IMAGE_WIDTH = 1400;
+  // ===== ไฟล์แนบ (แท็บ 1 และแท็บ 3): ถ่ายรูป/เลือกไฟล์, ย่อและบีบอัดรูปด้วย canvas ก่อนส่ง, ตรวจ PDF ไม่เกิน 10 MB =====
+  const ATTACH_MAX_IMAGE_SIDE = 1280; // ด้านที่ยาวที่สุด (กว้างหรือสูง) ไม่เกิน 1280px คงอัตราส่วนเดิม ภาพเล็กกว่านี้ไม่ขยาย
   const ATTACH_JPEG_QUALITY = 0.8;
-  const ATTACH_KEEP_ORIGINAL_BYTES = 400 * 1024;
   const ATTACH_MAX_PDF_BYTES = 10 * 1024 * 1024;
 
   // คืนข้อความผิดพลาด หรือ '' ถ้าไฟล์ใช้ได้ (รูปภาพ หรือ PDF ไม่เกิน 10 MB)
@@ -1031,9 +1030,12 @@
     updateAttachmentDisplay();
   }
 
-  function calcScaledSize(w, h, maxW) {
-    if (w <= maxW) return { width: w, height: h };
-    return { width: maxW, height: Math.max(1, Math.round(h * (maxW / w))) };
+  // ย่อตามด้านที่ยาวที่สุดให้ไม่เกิน maxSide (คงอัตราส่วน ไม่ขยายภาพเล็ก)
+  function calcScaledSize(w, h, maxSide) {
+    const longest = Math.max(w, h);
+    if (longest <= maxSide) return { width: w, height: h };
+    const ratio = maxSide / longest;
+    return { width: Math.max(1, Math.round(w * ratio)), height: Math.max(1, Math.round(h * ratio)) };
   }
 
   function approxDataUrlBytes(dataUrl) {
@@ -1041,9 +1043,9 @@
     return Math.floor((i === -1 ? dataUrl : dataUrl.slice(i + 1)).length * 3 / 4);
   }
 
-  // ย่อรูปด้วย <canvas> (กว้างไม่เกิน 1400px, JPEG คุณภาพ ~0.8; ถ้ายังใหญ่กว่า ~1 MB ลดคุณภาพลงทีละขั้น)
+  // ย่อรูปด้วย <canvas> (ด้านยาวสุดไม่เกิน 1280px, JPEG คุณภาพ 0.8; ถ้าผลลัพธ์ยังใหญ่กว่า ~1 MB (หายาก) ลดคุณภาพลงทีละขั้นกันส่งไม่ผ่าน)
   function encodeImageToJpeg(source, srcW, srcH) {
-    const size = calcScaledSize(srcW, srcH, ATTACH_MAX_IMAGE_WIDTH);
+    const size = calcScaledSize(srcW, srcH, ATTACH_MAX_IMAGE_SIDE);
     const canvas = document.createElement('canvas');
     canvas.width = size.width;
     canvas.height = size.height;
@@ -1079,7 +1081,7 @@
     return loadImageViaElement(file);
   }
 
-  // เตรียมไฟล์แนบของแท็บ 1: PDF ส่งตามเดิม (ตรวจ ≤10 MB), รูปภาพย่อขนาดก่อนส่ง
+  // เตรียมไฟล์แนบ: PDF ส่งไฟล์ต้นฉบับตามเดิม (ตรวจ ≤10 MB), รูปภาพทุกไฟล์ย่อ/บีบอัดเป็น image/jpeg (.jpg) ก่อนส่ง
   async function prepareAttachment(fileInput) {
     if (!fileInput.files || fileInput.files.length === 0) return { data: '', name: '', mime: '' };
     const file = fileInput.files[0];
@@ -1092,23 +1094,31 @@
       return pdf;
     }
     const img = await loadImageSource(file);
-    const alreadySmall = img.width <= ATTACH_MAX_IMAGE_WIDTH && file.size <= ATTACH_KEEP_ORIGINAL_BYTES;
-    if (alreadySmall) {
-      if (img.source && typeof img.source.close === 'function') img.source.close();
-      return readFileAsBase64(fileInput); // เล็กอยู่แล้ว ไม่ต้องเข้ารหัสซ้ำ
-    }
     const enc = encodeImageToJpeg(img.source, img.width, img.height);
     if (img.source && typeof img.source.close === 'function') img.source.close();
-    if (img.width <= ATTACH_MAX_IMAGE_WIDTH && enc.bytes >= file.size) {
-      return readFileAsBase64(fileInput); // ย่อแล้วไม่เล็กลง ใช้ไฟล์เดิม
-    }
     const base = String(file.name || 'photo').replace(/\.[^.]*$/, '') || 'photo';
-    return { data: enc.dataUrl, name: base + '.jpg', mime: 'image/jpeg' };
+    return { data: enc.dataUrl, name: base + '.jpg', mime: 'image/jpeg' }; // ข้อมูลเป็น JPEG แล้ว: ชื่อ .jpg และ mime ตรงกัน
+  }
+
+  // สถานะปุ่มระหว่างประมวลผล/อัปโหลด: ล็อกปุ่มกันกดเบิ้ลบนมือถือ คืนค่าเดิม (ข้อความ + ปุ่มใช้งานได้) เมื่อจบหรือผิดพลาด
+  function lockSubmitButton(btn, text) {
+    const original = btn.innerText;
+    btn.disabled = true;
+    btn.innerText = text;
+    return function restoreSubmitButton() { btn.disabled = false; btn.innerText = original; };
+  }
+
+  // ข้อความสถานะบนปุ่มตามชนิดไฟล์ที่แนบ (รูปภาพ = กำลังประมวลผลรูปภาพ, ไฟล์อื่น = กำลังเตรียมไฟล์, ไม่มีไฟล์ = กำลังบันทึก)
+  function attachmentBusyText(fileInput) {
+    const f = fileInput && fileInput.files && fileInput.files.length > 0 ? fileInput.files[0] : null;
+    if (!f) return '⏳ กำลังบันทึก...';
+    return String(f.type || '').toLowerCase().indexOf('image/') === 0 ? '⏳ กำลังประมวลผลรูปภาพ...' : '⏳ กำลังเตรียมไฟล์...';
   }
 
   async function handleSaveTransaction(e) {
     e.preventDefault();
     const btn = document.getElementById('btnSaveTr');
+    if (btn.disabled) return; // กำลังประมวลผล/อัปโหลดอยู่ — กันส่งซ้ำ
     // เลขที่รายการ: ต้องกรอกทั้ง 2 ช่อง (ตอนแก้ไขรายการเดิมช่องถูกล็อก ใช้เลขเดิม)
     if (!editingTransId) {
       const no = getTransNoValue();
@@ -1125,9 +1135,11 @@
     if (document.getElementById('trMethod').value === 'Bank' && !document.getElementById('trBankName').value) {
       alert('กรุณาเลือกธนาคาร เมื่อเลือกช่องทาง Bank'); return;
     }
-    btn.disabled = true;
+    const restoreBtn = lockSubmitButton(btn, attachmentBusyText(getAttachmentInput()));
+    const onFail = err => { restoreBtn(); alert('ส่งข้อมูลไม่สำเร็จ: ' + (err && err.message ? err.message : err)); };
     try {
       const fileObj = await prepareAttachment(getAttachmentInput());
+      btn.innerText = fileObj.data ? '⏳ กำลังอัปโหลด...' : '⏳ กำลังบันทึก...';
       const isBank = document.getElementById('trMethod').value === 'Bank';
       const payload = {
         date: document.getElementById('trDate').value,
@@ -1150,22 +1162,22 @@
       if (editingTransId) {
         payload.transId = editingTransId;
         google.script.run.withSuccessHandler(res => {
-          btn.disabled = false;
+          restoreBtn();
           alert(res.message);
           if (res.success) { setEditMode(false); resetEntryForm(); loadAllData(); }
-        }).updateTransaction(payload);
+        }).withFailureHandler(onFail).updateTransaction(payload);
       } else {
         google.script.run.withSuccessHandler(res => {
-          btn.disabled = false;
+          restoreBtn();
           alert(res.message);
           if (res.success) {
             captureRememberedEntry(); // จดจำ วันที่/ประเภท/ช่องทาง(+Bank)/หมวดหมู่/ผู้บันทึก ไว้สำหรับรายการถัดไป
             resetEntryForm();
             loadAllData();
           }
-        }).saveTransaction(payload);
+        }).withFailureHandler(onFail).saveTransaction(payload);
       }
-    } catch (err) { btn.disabled = false; alert(err.message); }
+    } catch (err) { restoreBtn(); alert(err.message); }
   }
 
   let trFilter = 'ALL';
@@ -1455,6 +1467,7 @@
 
   async function handleSubmitApproval(e) {
     e.preventDefault();
+    if (document.getElementById('btnSubmitReq').disabled) return; // กำลังประมวลผล/อัปโหลดอยู่ — กันส่งซ้ำ
     const attachInput = getReqAttachmentInput();
     if (!attachInput.files || attachInput.files.length === 0) {
       alert('กรุณาแนบไฟล์หลักฐาน (ถ่ายรูปหรือเลือกไฟล์)');
@@ -1464,9 +1477,11 @@
     if (warningMsg && !confirm(`⚠️ ${warningMsg}\n\nต้องการส่งคำขอต่อหรือไม่?`)) return;
 
     const btn = document.getElementById('btnSubmitReq');
-    btn.disabled = true;
+    const restoreBtn = lockSubmitButton(btn, attachmentBusyText(attachInput));
+    const onFail = err => { restoreBtn(); alert('ส่งข้อมูลไม่สำเร็จ: ' + (err && err.message ? err.message : err)); };
     try {
       const fileObj = await prepareAttachment(attachInput);
+      btn.innerText = fileObj.data ? '⏳ กำลังอัปโหลด...' : '⏳ กำลังบันทึก...';
       const payload = {
         requester: document.getElementById('reqRequester').value,
         title: document.getElementById('reqTitle').value,
@@ -1477,11 +1492,11 @@
         fileData: fileObj.data, fileName: fileObj.name, fileMime: fileObj.mime
       };
       google.script.run.withSuccessHandler(res => {
-        btn.disabled = false;
+        restoreBtn();
         alert(res.message);
         if (res.success) { document.getElementById('approvalForm').reset(); clearReqAttachment(); loadAllData(); }
-      }).submitApprovalRequest(payload);
-    } catch (err) { btn.disabled = false; alert(err.message); }
+      }).withFailureHandler(onFail).submitApprovalRequest(payload);
+    } catch (err) { restoreBtn(); alert(err.message); }
   }
 
   function getChannelBadgeHtml(log) {
