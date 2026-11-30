@@ -2,20 +2,1953 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>ระบบการเงินและการอนุมัติเบิกจ่าย - สมาคมนามธารีสังคัตแห่งประเทศไทย</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="robots" content="noindex, nofollow">
+  <!-- ไฟล์นี้สร้างอัตโนมัติจาก Index.html ของโปรเจกต์ Apps Script (tools/build_frontend.js) — แก้ที่ต้นฉบับแล้วสร้างใหม่ ไม่ควรแก้ตรงนี้ -->
+  <title>ระบบการเงินและการอนุมัติเบิกจ่ายสมาคม</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;600;700&display=swap" rel="stylesheet">
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: 100%; height: 100%; overflow: hidden; background-color: #f8fafc; }
-    iframe { width: 100%; height: 100%; border: none; display: block; }
+    body { font-family: 'Sarabun', sans-serif; background-color: #f3f4f6; color: #1f2937; }
+    .navbar-brand { font-weight: 700; }
+    .nav-pills .nav-link { color: #374151; font-weight: 600; border-radius: 8px; margin-right: 4px; }
+    .nav-pills .nav-link.active { background-color: #1e3a8a; color: #fff; }
+    .card { border: none; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+    .req-card-highlight { border: 2px solid #2563eb !important; box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.25), 0 4px 16px rgba(37, 99, 235, 0.2) !important; background-color: #eff6ff !important; transition: all 0.4s ease; }
+    
+    @media print {
+      body * { visibility: hidden; }
+      .printable-area, .printable-area * { visibility: visible; }
+      .printable-area { position: absolute; left: 0; top: 0; width: 100%; background: #fff; padding: 20px; box-shadow: none !important; }
+      .no-print { display: none !important; }
+    }
+
+    /* ===== พิมพ์ใบรับรองการอนุมัติหลายรายการ (1 คำขอ = 1 แผ่น A4) ===== */
+    @page { size: A4 portrait; margin: 15mm; }
+    #batchCertPrint { display: none; }
+    .cert-page { background: #fff; }
+    @media print {
+      body.printing-batch > *:not(#batchCertPrint) { display: none !important; }
+      body.printing-batch #batchCertPrint { display: block !important; }
+      body.printing-batch #batchCertPrint,
+      body.printing-batch #batchCertPrint * { visibility: visible !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      body.printing-batch { background: #fff !important; }
+      .cert-page { break-after: page; page-break-after: always; break-inside: avoid; page-break-inside: avoid; padding: 0; }
+      .cert-page:last-child { break-after: auto; page-break-after: auto; }
+      .cert-page table, .cert-page tr, .cert-page .cert-sign { break-inside: avoid; page-break-inside: avoid; }
+      .cert-page thead { display: table-header-group; }
+    }
   </style>
 </head>
 <body>
-  <iframe id="gas-frame" sandbox="allow-scripts allow-forms allow-popups allow-modals" allow="clipboard-read; clipboard-write"></iframe>
-  <script>
-    const GAS_EXEC_URL = 'https://script.google.com/macros/s/AKfycbzgIowI_ispd6ZIPtL1uH8Qn_vL1WOyL-XcNSOW5J1-0f85yaopFjKjeZRlan4feF25/exec';
-    const queryString = window.location.search || '';
-    document.getElementById('gas-frame').src = GAS_EXEC_URL + queryString;
-  </script>
+
+<nav class="navbar navbar-dark bg-primary shadow-sm mb-3 no-print" style="background-color: #1e3a8a !important;">
+  <div class="container-fluid">
+    <span class="navbar-brand mb-0 h1" id="assocTitle">สมาคมนามธารีสังคัตแห่งประเทศไทย</span>
+    <button class="btn btn-light btn-sm fw-bold" onclick="loadAllData()">🔄 รีเฟรชข้อมูล</button>
+  </div>
+</nav>
+
+<div class="container pb-5">
+  <ul class="nav nav-pills mb-4 bg-white p-2 rounded shadow-sm no-print" id="mainTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+      <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#tab-entry" type="button">1. บันทึกรายรับ-รายจ่าย</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-summary" type="button">2. ใบสำคัญจ่าย</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-approval" type="button">
+3. ขออนุมัติ & กรรมการกดอนุมัติ <span class="badge bg-danger ms-1" id="pendingBadge">0</span>
+      </button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-budget" type="button">4. ติดตามรายจ่าย & งบประมาณ</button>
+    </li>
+  </ul>
+
+  <div id="loadingIndicator" class="text-center my-5">
+    <div class="spinner-border text-primary" role="status"></div>
+    <p class="mt-2 fw-bold text-secondary">กำลังเชื่อมต่อฐานข้อมูล Google Sheets...</p>
+  </div>
+
+  <div class="tab-content" id="mainTabContent" style="display:none;">
+
+    <!-- Tab 1 -->
+    <div class="tab-pane fade show active" id="tab-entry" role="tabpanel">
+      <div class="row g-4">
+        <div class="col-lg-5">
+          <div class="card p-4">
+            <h5 class="fw-bold text-primary mb-3">📝 บันทึกรายรับ / รายจ่าย</h5>
+            <div id="entryEditBanner" class="alert alert-warning py-2 small fw-bold align-items-center justify-content-between gap-2" style="display:none;">
+              <span>✏️ กำลังแก้ไขรายการเลขที่ <span id="entryEditId"></span></span>
+              <button type="button" class="btn btn-sm btn-outline-dark py-0" onclick="cancelEditTransaction()">ยกเลิกการแก้ไข</button>
+            </div>
+            <form id="entryForm" onsubmit="handleSaveTransaction(event)">
+              <div class="mb-3">
+                <label class="form-label fw-bold">วันที่รายการ *</label>
+                <input type="date" class="form-control" id="trDate" required>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">เลขที่รายการ *</label>
+                <div class="d-flex align-items-center gap-2" id="trNoGroup">
+                  <input type="text" class="form-control" id="trVolumeNo" style="flex: 0 0 35%; max-width: 35%;" placeholder="เล่มที่" autocomplete="off" required oninput="onTransNoInput(this)">
+                  <span class="fw-bold fs-5">/</span>
+                  <input type="text" class="form-control" id="trDocNo" style="flex: 1 1 0; min-width: 0;" placeholder="เลขที่" autocomplete="off" required oninput="onTransNoInput(this)">
+                </div>
+              </div>
+              <div class="row g-2 mb-3">
+                <div class="col-6">
+                  <label class="form-label fw-bold">ประเภทรายการ *</label>
+                  <select class="form-select" id="trType" onchange="toggleEntryFields()" required>
+                    <option value="รายรับ">รายรับ (+)</option>
+                    <option value="รายจ่าย" selected>รายจ่าย (-)</option>
+                  </select>
+                </div>
+                <div class="col-6">
+                  <label class="form-label fw-bold">ช่องทาง *</label>
+                  <select class="form-select" id="trMethod" onchange="toggleBankFields()" required>
+                    <option value="เงินสด">เงินสด</option>
+                    <option value="เงินโอน">เงินโอน</option>
+                    <option value="Bank">Bank</option>
+                  </select>
+                </div>
+              </div>
+              <div id="entryBankSection" class="row g-2 mb-3" style="display:none;">
+                <div class="col-6">
+                  <label class="form-label fw-bold">ธนาคาร *</label>
+                  <select class="form-select" id="trBankName">
+                    <option value="">-- เลือกธนาคาร --</option>
+                    <option value="กสิกรไทย (KBANK)">กสิกรไทย (KBANK)</option>
+                    <option value="ไทยพาณิชย์ (SCB)">ไทยพาณิชย์ (SCB)</option>
+                    <option value="กรุงไทย (KTB)">กรุงไทย (KTB)</option>
+                    <option value="กรุงเทพ (BBL)">กรุงเทพ (BBL)</option>
+                    <option value="กรุงศรี (BAY)">กรุงศรี (BAY)</option>
+                    <option value="ทหารไทยธนชาต (TTB)">ทหารไทยธนชาต (TTB)</option>
+                    <option value="ออมสิน (GSB)">ออมสิน (GSB)</option>
+                    <option value="อื่นๆ">อื่นๆ</option>
+                  </select>
+                </div>
+                <div class="col-6">
+                  <label class="form-label fw-bold">เลขที่บัญชี / เลขที่อ้างอิง</label>
+                  <input type="text" class="form-control" id="trBankNo" placeholder="เช่น 123-4-56789-0">
+                </div>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">หมวดหมู่ *</label>
+                <select class="form-select" id="trCategory" onchange="onCategoryChange()" required>
+                  <option value="ค่าใช้จ่ายสำนักงาน">ค่าใช้จ่ายสำนักงาน</option>
+                  <option value="ค่าจัดกิจกรรมสมาคม">ค่าจัดกิจกรรมสมาคม</option>
+                  <option value="รายจ่ายโครงการ">รายจ่ายโครงการ</option>
+                  <option value="อื่นๆ">อื่นๆ</option>
+                </select>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">โครงการ</label>
+                <select class="form-select" id="trProjectId" onchange="checkEntryBudgetWarning()">
+                  <option value="">-- ไม่ระบุโครงการ --</option>
+                </select>
+                <div class="form-text" id="trProjectHint"></div>
+                <div id="entryBudgetAlert" class="alert alert-danger mt-2 mb-0 py-2 small fw-bold" style="display:none;"></div>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">รหัสและหมวดบัญชี</label>
+                <select class="form-select" id="trAccountCode">
+                  <option value="">-- ไม่ระบุ --</option>
+                </select>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">Contact (ผู้รับ / ผู้จ่าย)</label>
+                <input type="text" class="form-control" id="trContact" list="trContactList" autocomplete="off" placeholder="พิมพ์ชื่อใหม่ หรือเลือกจากรายชื่อที่เคยบันทึก">
+                <datalist id="trContactList"></datalist>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">รายละเอียด *</label>
+                <input type="text" class="form-control" id="trDesc" placeholder="รายละเอียดค่าใช้จ่าย / ผู้รับเงิน" required>
+              </div>
+              <div class="row g-2 mb-2 align-items-end" id="trAmountRow" style="align-items: flex-end;">
+                <div class="col-6">
+                  <label class="form-label fw-bold text-nowrap">จำนวนเงิน (บาท) *</label>
+                  <input type="text" inputmode="decimal" autocomplete="off" class="form-control form-control-lg fw-bold text-end" id="trAmount" oninput="onAmountInput(this)" placeholder="0.00" required>
+                </div>
+                <div class="col-6">
+                  <label class="form-label fw-bold text-nowrap" style="font-size: .85rem;">ภาษีหัก ณ ที่จ่าย (%)</label>
+                  <input type="number" min="0" max="100" step="0.01" class="form-control form-control-lg text-end" id="trWhtPct" list="trWhtList" value="0" oninput="updateNetAmount()">
+                  <datalist id="trWhtList"><option value="0"></option><option value="1"></option><option value="2"></option><option value="3"></option><option value="5"></option></datalist>
+                </div>
+              </div>
+              <div class="row g-2 mb-3 align-items-end" id="trTaxNetRow" style="align-items: flex-end;">
+                <div class="col-6">
+                  <label class="form-label fw-bold text-nowrap" style="font-size: clamp(.66rem, 3vw, .85rem);">ยอดเงินหัก ณ ที่จ่าย (บาท)</label>
+                  <input type="text" class="form-control fw-bold text-end bg-light" id="trWhtAmount" readonly value="0.00" tabindex="-1">
+                </div>
+                <div class="col-6">
+                  <label class="form-label fw-bold text-nowrap" style="font-size: clamp(.66rem, 3vw, .85rem);">ยอดสุทธิ (บาท)</label>
+                  <input type="text" class="form-control fw-bold text-end bg-light" id="trNetAmount" readonly value="0.00" tabindex="-1">
+                </div>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">แนบเอกสาร (PDF / รูปสลิป)</label>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-outline-primary flex-fill fw-bold" id="btnAttachCamera" onclick="openAttachmentPicker('camera')">📷 ถ่ายรูป</button>
+                  <button type="button" class="btn btn-outline-secondary flex-fill fw-bold" id="btnAttachFile" onclick="openAttachmentPicker('file')">📎 เลือกไฟล์ / อัลบั้ม</button>
+                </div>
+                <input type="file" id="trFileCamera" accept="image/*" capture="environment" style="display:none;" onchange="onAttachmentChosen(this)">
+                <input type="file" id="trFile" accept="image/*,application/pdf" style="display:none;" onchange="onAttachmentChosen(this)">
+                <div id="trFileInfo" class="align-items-center gap-2 mt-2 p-2 border rounded bg-light" style="display:none;">
+                  <img id="trFilePreview" alt="ตัวอย่างไฟล์แนบ" style="display:none; max-height:56px; max-width:80px; object-fit:cover; border-radius:4px;">
+                  <span id="trFileName" class="small flex-grow-1 text-break"></span>
+                  <button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="clearAttachment()">✕ ล้างไฟล์</button>
+                </div>
+                <div class="form-text">ถ่ายภาพจากกล้องหรือเลือกไฟล์ได้ (รูปภาพจะถูกย่อขนาดอัตโนมัติ, PDF ไม่เกิน 10 MB)</div>
+                <div class="form-text" id="trFileHint" style="display:none;">ถ้าไม่เลือกไฟล์ใหม่ จะคงไฟล์แนบเดิมไว้</div>
+              </div>
+              <div class="row g-2 mb-3">
+                <div class="col-7">
+                  <label class="form-label fw-bold">หมายเหตุ</label>
+                  <input type="text" class="form-control" id="trRemark">
+                </div>
+                <div class="col-5">
+                  <label class="form-label fw-bold">ผู้บันทึก *</label>
+                  <input type="text" class="form-control" id="trRecorder" required>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary w-100 py-2 fw-bold" id="btnSaveTr">💾 บันทึกรายการ</button>
+            </form>
+          </div>
+        </div>
+        <div class="col-lg-7">
+          <div class="card p-4">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+              <h5 class="fw-bold mb-0">📋 รายการรับ-จ่ายทั้งหมด</h5>
+              <div class="btn-group btn-group-sm" role="group" id="trFilterGroup">
+                <button type="button" class="btn btn-primary" data-filter="ALL" onclick="setTrFilter('ALL')">ทั้งหมด (<span id="trCntAll">0</span>)</button>
+                <button type="button" class="btn btn-outline-success" data-filter="INCOME" onclick="setTrFilter('INCOME')">รายรับ (<span id="trCntIncome">0</span>)</button>
+                <button type="button" class="btn btn-outline-danger" data-filter="EXPENSE" onclick="setTrFilter('EXPENSE')">รายจ่าย (<span id="trCntExpense">0</span>)</button>
+              </div>
+            </div>
+            <div class="table-responsive" style="max-height: 600px;">
+              <table class="table table-hover align-middle small">
+                <thead class="table-light sticky-top">
+                  <tr>
+                    <th>เลขที่</th>
+                    <th>วันที่</th>
+                    <th>ประเภท</th>
+                    <th>รายละเอียด</th>
+                    <th class="text-end">จำนวนเงิน</th>
+                    <th>ไฟล์แนบ</th>
+                    <th>สถานะใบสรุป</th>
+                    <th class="text-center">จัดการ</th>
+                  </tr>
+                </thead>
+                <tbody id="trTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2 -->
+    <div class="tab-pane fade" id="tab-summary" role="tabpanel">
+      <div class="card p-4 mb-4 no-print">
+        <h5 class="fw-bold text-success mb-3">📊 กำหนดเงื่อนไขการดึงใบสรุปยอดรายจ่าย</h5>
+        <div class="row g-3 align-items-end">
+          <div class="col-md-3">
+            <label class="form-label fw-bold">รูปแบบการเลือก</label>
+            <select class="form-select" id="sumFilterMode" onchange="toggleSummaryFilterMode()">
+              <option value="DATE">กรองตามช่วงวันที่</option>
+              <option value="ID">กรองตามช่วงเลขที่รายการ</option>
+            </select>
+          </div>
+          <div class="col-md-3 sum-mode-date">
+            <label class="form-label fw-bold">ตั้งแต่วันที่</label>
+            <input type="date" class="form-control" id="sumStartDate">
+          </div>
+          <div class="col-md-3 sum-mode-date">
+            <label class="form-label fw-bold">ถึงวันที่</label>
+            <input type="date" class="form-control" id="sumEndDate">
+          </div>
+          <div class="col-md-3 sum-mode-id" style="display:none;">
+            <label class="form-label fw-bold">ตั้งแต่เลขที่</label>
+            <select class="form-select" id="sumStartId"></select>
+          </div>
+          <div class="col-md-3 sum-mode-id" style="display:none;">
+            <label class="form-label fw-bold">ถึงเลขที่</label>
+            <select class="form-select" id="sumEndId"></select>
+          </div>
+          <div class="col-md-3">
+            <div class="form-check mb-2">
+              <input class="form-check-input" type="checkbox" id="sumOnlyUnlocked" checked>
+              <label class="form-check-label small fw-bold text-danger" for="sumOnlyUnlocked">เฉพาะรายการที่ยังไม่ทำใบสรุป</label>
+            </div>
+            <button class="btn btn-success w-100 fw-bold" onclick="previewSummary()">🔍 คำนวณและแสดงใบสรุป</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card p-4 printable-area" id="printableSummaryArea">
+        <div class="text-center mb-4">
+          <h4 class="fw-bold mb-1" id="printAssocName">สมาคมนามธารีสังคัตแห่งประเทศไทย</h4>
+          <h5 class="fw-bold text-secondary">ใบสรุปยอดรายจ่าย (เอกสารประกอบใบสำคัญจ่าย)</h5>
+          <p class="mb-0 small" id="printCriteriaText">เงื่อนไข: -</p>
+          <p class="mb-0 small text-muted" id="printSumIdBadge"></p>
+        </div>
+        <div class="row g-2 mb-4 text-center">
+          <div class="col-4"><div class="p-3 border rounded bg-light"><div class="small text-secondary fw-bold">ยอดยกมา</div><div class="h5 fw-bold mb-0 mt-1" id="sumOpeningBal">0.00</div></div></div>
+          <div class="col-4"><div class="p-3 border rounded bg-light"><div class="small text-danger fw-bold">รวมรายจ่าย</div><div class="h5 fw-bold text-danger mb-0 mt-1" id="sumTotalExp">0.00</div></div></div>
+          <div class="col-4"><div class="p-3 border rounded bg-light"><div class="small text-primary fw-bold">ยอดคงเหลือ</div><div class="h5 fw-bold text-primary mb-0 mt-1" id="sumClosingBal">0.00</div></div></div>
+        </div>
+        <div class="table-responsive mb-3">
+          <table class="table table-bordered table-sm align-middle small">
+            <thead class="table-light text-center">
+              <tr><th>ลำดับ</th><th>วันที่</th><th>เลขที่</th><th>ช่องทาง</th><th>รายละเอียด</th><th class="text-end">จำนวนเงิน (รายจ่าย)</th><th>หมายเหตุ</th></tr>
+            </thead>
+            <tbody id="sumPreviewBody"><tr><td colspan="7" class="text-center text-muted py-3">กรุณากดคำนวณใบสรุปด้านบน</td></tr></tbody>
+          </table>
+        </div>
+
+        <div class="p-3 border rounded bg-light mb-4">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="fw-bold mb-0">🏦 รายละเอียดบัญชีธนาคารที่โอนจ่าย (ไม่บังคับกรอก / รองรับหลายบัญชี)</h6>
+            <button class="btn btn-sm btn-outline-primary fw-bold no-print" onclick="addDepositRow()">+ เพิ่มบัญชีธนาคาร</button>
+          </div>
+          <div id="depositRowsContainer">
+            <div class="row g-2 mb-2 deposit-row align-items-center">
+              <div class="col-md-7">
+                <input type="text" class="form-control form-control-sm dep-bank" placeholder="ชื่อธนาคาร / เลขที่บัญชี เช่น ธ.กสิกรไทย 123-4-56789-0">
+              </div>
+              <div class="col-md-4">
+                <input type="number" step="0.01" class="form-control form-control-sm dep-amount text-end" placeholder="จำนวนเงิน (บาท)">
+              </div>
+              <div class="col-md-1 text-center">
+                <button type="button" class="btn btn-sm btn-outline-danger w-100 no-print" onclick="removeDepositRow(this)">✕</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row mt-4 pt-3 text-center">
+          <div class="col-6">
+            <div class="mb-2">ลงชื่อ ............................................................ ผู้จัดทำเอกสาร</div>
+            <div class="d-flex justify-content-center"><input type="text" class="form-control form-control-sm text-center w-75" id="sumPreparer" placeholder="( ชื่อผู้จัดทำ )"></div>
+          </div>
+          <div class="col-6">
+            <div class="mb-2">ลงชื่อ ............................................................ เหรัญญิกสมาคมฯ</div>
+            <div class="d-flex justify-content-center"><input type="text" class="form-control form-control-sm text-center w-75" id="sumTreasurer" placeholder="( ชื่อเหรัญญิก )"></div>
+          </div>
+        </div>
+        <div class="d-flex gap-2 justify-content-end mt-4 pt-3 border-top no-print">
+          <button class="btn btn-primary fw-bold" id="btnLockSummary" onclick="handleSaveSummaryBatch()">🔒 บันทึกและล็อกใบสรุป</button>
+          <button class="btn btn-outline-dark fw-bold" onclick="window.print()">🖨️ พิมพ์ใบสรุป / PDF</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 3 -->
+    <div class="tab-pane fade" id="tab-approval" role="tabpanel">
+      <div class="row g-4">
+        <div class="col-lg-5">
+          <div class="card p-4">
+            <h5 class="fw-bold text-dark mb-2">📤 3.1 ยื่นขออนุมัติเบิกเงิน</h5>
+            <p class="small text-muted mb-3">วงเงิน: ≤5k(1คน) | 5k-30k(2คน) | 30k-100k(3คน) | >100k(4คน)</p>
+            <form id="approvalForm" onsubmit="handleSubmitApproval(event)">
+              <div class="mb-3">
+                <label class="form-label fw-bold">ชื่อผู้ขอเบิก *</label>
+                <input type="text" class="form-control" id="reqRequester" required>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">เรื่อง / รายละเอียด *</label>
+                <input type="text" class="form-control" id="reqTitle" required>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">อ้างอิงใบสรุป (Payment Voucher)</label>
+                <select class="form-select" id="reqSummaryId" onchange="autoFillFromSummary()">
+                  <option value="">-- ไม่ได้อ้างอิง --</option>
+                </select>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">จำนวนเงิน (บาท) *</label>
+                <input type="number" step="0.01" min="0.01" class="form-control form-control-lg fw-bold text-end" id="reqAmount" oninput="checkApprovalMatrixAndBudget()" required>
+                <div class="form-text text-primary fw-bold" id="reqMatrixHint">กรรมการต้องอนุมัติ: - ท่าน</div>
+              </div>
+              <div class="p-3 bg-light rounded border mb-3">
+                <label class="form-label fw-bold small">ผูกกับโครงการ (ถ้ามี)</label>
+                <select class="form-select form-select-sm mb-2" id="reqProjectId" onchange="checkApprovalMatrixAndBudget()">
+                  <option value="">-- ไม่ผูกโครงการ --</option>
+                </select>
+                <div id="reqBudgetAlert" class="alert alert-danger mt-2 mb-0 py-2 small fw-bold" style="display:none;"></div>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">แนบไฟล์หลักฐาน *</label>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-outline-primary flex-fill fw-bold" id="btnReqAttachCamera" onclick="openReqAttachmentPicker('camera')">📷 ถ่ายรูป</button>
+                  <button type="button" class="btn btn-outline-secondary flex-fill fw-bold" id="btnReqAttachFile" onclick="openReqAttachmentPicker('file')">📎 เลือกไฟล์ / อัลบั้ม</button>
+                </div>
+                <input type="file" id="reqFileCamera" accept="image/*" capture="environment" style="display:none;" onchange="onReqAttachmentChosen(this)">
+                <input type="file" id="reqFile" accept="image/*,application/pdf" style="display:none;" onchange="onReqAttachmentChosen(this)">
+                <div id="reqFileInfo" class="align-items-center gap-2 mt-2 p-2 border rounded bg-light" style="display:none;">
+                  <img id="reqFilePreview" alt="ตัวอย่างไฟล์แนบ" style="display:none; max-height:56px; max-width:80px; object-fit:cover; border-radius:4px;">
+                  <span id="reqFileName" class="small flex-grow-1 text-break"></span>
+                  <button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="clearReqAttachment()">✕ ล้างไฟล์</button>
+                </div>
+                <div class="form-text">ถ่ายภาพจากกล้องหรือเลือกไฟล์ได้ (รูปภาพจะถูกย่อขนาดอัตโนมัติ, PDF ไม่เกิน 10 MB)</div>
+              </div>
+              <button type="submit" class="btn btn-warning w-100 py-2 fw-bold" id="btnSubmitReq">🚀 ส่งคำขออนุมัติ</button>
+            </form>
+          </div>
+        </div>
+        <div class="col-lg-7">
+          <div class="card p-4">
+            <h5 class="fw-bold mb-3">📱 3.2 รายการขออนุมัติ & พิมพ์ใบรับรองการอนุมัติ</h5>
+            <div class="border rounded p-2 mb-3 bg-light no-print" id="certToolbar">
+              <div class="btn-group btn-group-sm mb-2" role="group" id="certStatusGroup">
+                <button type="button" class="btn btn-primary" data-filter="ALL" onclick="setCertStatusFilter('ALL')">ทั้งหมด (<span id="certCntAll">0</span>)</button>
+                <button type="button" class="btn btn-outline-warning" data-filter="PENDING" onclick="setCertStatusFilter('PENDING')">รออนุมัติ (<span id="certCntPending">0</span>)</button>
+                <button type="button" class="btn btn-outline-success" data-filter="APPROVED" onclick="setCertStatusFilter('APPROVED')">อนุมัติแล้ว (<span id="certCntApproved">0</span>)</button>
+              </div>
+              <div class="row g-2 align-items-end">
+                <div class="col-sm-6">
+                  <label class="form-label small fw-bold mb-0" for="certFilterFrom">วันที่ขอเบิก ตั้งแต่</label>
+                  <input type="date" class="form-control form-control-sm" id="certFilterFrom" onchange="applyCertFilter()">
+                </div>
+                <div class="col-sm-6">
+                  <label class="form-label small fw-bold mb-0" for="certFilterTo">ถึง</label>
+                  <input type="date" class="form-control form-control-sm" id="certFilterTo" onchange="applyCertFilter()">
+                </div>
+              </div>
+              <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectAllVisibleCerts(true)">เลือกทั้งหมดที่แสดง</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectAllVisibleCerts(false)">ล้างที่เลือก</button>
+                <span class="small fw-bold text-muted" id="certSelCount">เลือกแล้ว 0 ใบ</span>
+                <button type="button" class="btn btn-sm btn-success fw-bold ms-auto" id="btnPrintSelectedCerts" onclick="printSelectedCertificates()" disabled>🖨️ พิมพ์ที่เลือก (0)</button>
+              </div>
+            </div>
+            <div id="approvalCardsContainer"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 4 -->
+    <div class="tab-pane fade" id="tab-budget" role="tabpanel">
+      <div class="row g-4">
+        <div class="col-lg-4">
+          <div class="card p-4">
+            <h5 class="fw-bold text-primary mb-3">➕ ตั้งงบประมาณโครงการ</h5>
+            <form id="projectForm" onsubmit="handleSaveProject(event)">
+              <div class="mb-3">
+                <label class="form-label fw-bold">ชื่อโครงการ *</label>
+                <input type="text" class="form-control" id="prjName" required>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">งบประมาณ (Budget บาท) *</label>
+                <input type="number" step="0.01" min="1" class="form-control" id="prjBudget" required>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">หมายเหตุ</label>
+                <input type="text" class="form-control" id="prjRemark">
+              </div>
+              <button type="submit" class="btn btn-primary w-100 fw-bold" id="btnSavePrj">💾 บันทึกโครงการ</button>
+            </form>
+          </div>
+        </div>
+        <div class="col-lg-8">
+          <div class="card p-4">
+            <h5 class="fw-bold mb-3">📈 ติดตามรายจ่ายย้อนหลังเทียบ Budget</h5>
+            <div id="budgetProjectsContainer"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Modal Vote -->
+<div class="modal fade" id="voteModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title fw-bold" id="voteModalTitle">ยืนยันตัวตน (PIN 6 หลัก)</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="voteReqId">
+        <input type="hidden" id="voteDecision">
+        <div class="alert alert-secondary small mb-3" id="voteReqSummary"></div>
+        <div class="mb-3">
+          <label class="form-label fw-bold">เลือกชื่อกรรมการ *</label>
+          <select class="form-select" id="voteCommitteeId" required></select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold">รหัส PIN 6 หลัก *</label>
+          <input type="password" maxlength="6" class="form-control form-control-lg text-center fw-bold" id="votePin" placeholder="••••••" inputmode="numeric" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold">เหตุผล (จำเป็นหากไม่อนุมัติ)</label>
+          <input type="text" class="form-control" id="voteReason" placeholder="ระบุเหตุผล">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+        <button type="button" class="btn btn-primary fw-bold" id="btnConfirmVote" onclick="submitVote()">ยืนยันมติ</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal ขยายวงเงินโครงการ -->
+<div class="modal fade" id="expandModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title fw-bold">➕ ขยายวงเงินโครงการ</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="expandProjectId">
+        <div class="p-2 bg-light border rounded small mb-3" id="expandProjectInfo"></div>
+        <div class="mb-3">
+          <label class="form-label fw-bold">จำนวนเงินที่ขยายเพิ่ม (บาท) *</label>
+          <input type="text" inputmode="decimal" autocomplete="off" class="form-control form-control-lg fw-bold text-end" id="expandAmount" oninput="formatAmountInputEl(this)" placeholder="0.00">
+        </div>
+        <div class="mb-1">
+          <label class="form-label fw-bold">หมายเหตุ</label>
+          <input type="text" class="form-control" id="expandRemark" placeholder="เช่น อนุมัติเพิ่มตามมติที่ประชุม">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+        <button type="button" class="btn btn-primary fw-bold" id="btnSaveExpand" onclick="saveProjectExpansion()">💾 บันทึกการขยายวงเงิน</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Certificate -->
+<div class="modal fade" id="certModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header bg-success text-white no-print">
+        <h5 class="modal-title fw-bold">📄 ใบรับรองการอนุมัติ (Approval Certificate)</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4 printable-area" id="printableCertArea">
+        <div class="text-center mb-4">
+          <h4 class="fw-bold mb-1" id="certAssocName">สมาคมนามธารีสังคัตแห่งประเทศไทย</h4>
+          <h5 class="fw-bold text-success">ใบรับรองการอนุมัติเบิกจ่ายเงิน (Approval Certificate)</h5>
+          <p class="text-muted small mb-0">เอกสารรับรองมติการอนุมัติจากคณะกรรมการสมาคม</p>
+        </div>
+        <div class="border rounded p-3 mb-3 bg-light">
+          <div class="row g-2 small">
+            <div class="col-6"><b>Ref No (เลขที่คำขอ):</b> <span id="certReqId" class="text-primary fw-bold"></span></div>
+            <div class="col-6"><b>วันที่ขอเบิก:</b> <span id="certReqDate"></span></div>
+            <div class="col-6"><b>ผู้ขอเบิก:</b> <span id="certRequester"></span></div>
+            <div class="col-6"><b>ยอดเงินขอเบิก:</b> <span id="certAmount" class="text-danger fw-bold"></span> บาท</div>
+            <div class="col-12"><b>เรื่อง/รายละเอียด:</b> <span id="certTitle"></span></div>
+            <div class="col-6"><b>อ้างอิงใบสรุป:</b> <span id="certSummaryId"></span></div>
+            <div class="col-6"><b>โครงการงบประมาณ:</b> <span id="certProject"></span></div>
+          </div>
+        </div>
+        <h6 class="fw-bold text-secondary mb-2">รายชื่อกรรมการผู้ลงมติอนุมัติ (Audit Trail):</h6>
+        <div class="table-responsive mb-4">
+          <table class="table table-bordered table-sm align-middle small">
+            <thead class="table-light text-center">
+              <tr><th>ลำดับ</th><th>ชื่อ-นามสกุลกรรมการ</th><th>ตำแหน่ง</th><th>มติ</th><th>ช่องทาง</th><th>เหตุผล</th><th>วันเวลาที่ลงมติ</th></tr>
+            </thead>
+            <tbody id="certAuditBody"></tbody>
+          </table>
+        </div>
+        <div class="row mt-5 pt-4 text-center">
+          <div class="col-6">
+            <div class="mb-2">ลงชื่อ ............................................................ ผู้ตรวจสอบเอกสาร</div>
+            <div class="small text-muted">( ............................................................ )</div>
+          </div>
+          <div class="col-6">
+            <div class="mb-2">ลงชื่อ ............................................................ นายกสมาคม / ผู้มีอำนาจ</div>
+            <div class="small text-muted">( ............................................................ )</div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer no-print">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ปิด</button>
+        <button type="button" class="btn btn-success fw-bold" onclick="window.print()">🖨️ พิมพ์ใบรับรองการอนุมัติ / PDF</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<div id="batchCertPrint" aria-hidden="true"></div>
+
+<script src="api.js"></script>
+<script>
+  // อ่านพารามิเตอร์จากลิงก์ LINE: ?tab= (หรือ ?page=), ?reqId= (หรือ ?id=), ?filter= (หรือ ?status=)
+  const __qs = new URLSearchParams(window.location.search);
+  const INITIAL_TAB = (__qs.get('tab') || __qs.get('page') || '').trim();
+  const INITIAL_REQ_ID = (__qs.get('reqId') || __qs.get('id') || '').trim();
+  const INITIAL_FILTER = String(__qs.get('filter') || __qs.get('status') || '').trim().toLowerCase().replace(/[^a-zก-๙]/g, '');
+  let pendingFocusReqId = INITIAL_REQ_ID;
+  let appData = { settings: {}, committees: [], transactions: [], projects: [], approvals: [], summaries: [] };
+  let currentPreviewSummary = { selectedIds: [], criteriaText: '', openingBal: 0, totalInc: 0, totalExp: 0, closingBal: 0 };
+
+  function activateInitialTab() {
+    if (INITIAL_TAB === 'approval' || pendingFocusReqId || INITIAL_FILTER) {
+      const approvalTabBtn = document.querySelector('[data-bs-target="#tab-approval"]');
+      if (approvalTabBtn && window.bootstrap && bootstrap.Tab) {
+        bootstrap.Tab.getOrCreateInstance(approvalTabBtn).show();
+      }
+    }
+  }
+
+  function focusInitialReqCard() {
+    if (!pendingFocusReqId) return;
+    const targetId = pendingFocusReqId;
+    const el = document.getElementById('req-card-' + targetId);
+    if (!el) return;
+    pendingFocusReqId = '';
+    setTimeout(function() {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('req-card-highlight');
+      setTimeout(function() {
+        el.classList.remove('req-card-highlight');
+      }, 4000);
+    }, 150);
+  }
+
+  window.onload = function() {
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('trDate').value = today;
+    document.getElementById('sumStartDate').value = today;
+    document.getElementById('sumEndDate').value = today;
+    toggleEntryFields();
+    if (INITIAL_FILTER) {
+      certFilter.status = normalizeCertStatus(INITIAL_FILTER);
+    } else if (window.google && google.script && google.script.url && google.script.url.getLocation) {
+      google.script.url.getLocation(function(loc) {
+        const f = loc && loc.parameter && (loc.parameter.filter || loc.parameter.status);
+        if (f) { setCertStatusFilter(normalizeCertStatus(f)); activateInitialTab(); }
+      });
+    }
+    if (!pendingFocusReqId && window.google && google.script && google.script.url && google.script.url.getLocation) {
+      google.script.url.getLocation(function(loc) {
+        if (loc && loc.parameter && loc.parameter.reqId) {
+          pendingFocusReqId = String(loc.parameter.reqId).trim();
+          activateInitialTab();
+          focusInitialReqCard();
+        }
+      });
+    }
+    activateInitialTab();
+    loadAllData();
+  };
+
+  function formatMoney(num) {
+    return Number(num || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function loadAllData() {
+    document.getElementById('loadingIndicator').style.display = 'block';
+    document.getElementById('mainTabContent').style.display = 'none';
+    google.script.run
+      .withSuccessHandler(function(res) {
+        appData = res;
+        renderAllViews();
+        document.getElementById('loadingIndicator').style.display = 'none';
+        document.getElementById('mainTabContent').style.display = 'block';
+        activateInitialTab();
+        focusInitialReqCard();
+      })
+      .getInitialData();
+  }
+
+  function renderAllViews() {
+    const assocName = appData.settings['ASSOCIATION_NAME'] || 'สมาคมนามธารีสังคัตแห่งประเทศไทย';
+    document.getElementById('assocTitle').innerText = assocName;
+    document.getElementById('printAssocName').innerText = assocName;
+    document.getElementById('certAssocName').innerText = assocName;
+
+    renderTransactionsTable();
+    renderProjectDropdowns();
+    renderEntryHelpers();
+    renderSummarySelectors();
+    renderApprovalsView();
+    renderBudgetProjectsView();
+  }
+
+  const ENTRY_CATEGORIES = {
+    'รายรับ': ['เงินบริจาค', 'ค่าบำรุงสมาชิก', 'รายรับจากกิจกรรม', 'รายรับอื่นๆ'],
+    'รายจ่าย': ['ค่าใช้จ่ายสำนักงาน', 'ค่าจัดกิจกรรมสมาคม', 'รายจ่ายโครงการ', 'อื่นๆ']
+  };
+
+  function toggleEntryFields() {
+    const txType = document.getElementById('trType').value;
+    const catSel = document.getElementById('trCategory');
+    const prevCat = catSel.value;
+    const cats = ENTRY_CATEGORIES[txType] || ENTRY_CATEGORIES['รายจ่าย'];
+    catSel.innerHTML = cats.map(c => `<option value="${c}">${c}</option>`).join('');
+    if (cats.indexOf(prevCat) !== -1) catSel.value = prevCat;
+
+    document.getElementById('trDesc').placeholder =
+      txType === 'รายรับ' ? 'รายละเอียดรายรับ / ผู้บริจาค' : 'รายละเอียดค่าใช้จ่าย / ผู้รับเงิน';
+    // placeholder ของเลขที่รายการตามประเภท: รายรับ = เลขเล่มรับบริจาค / เลขที่รายการ, รายจ่าย = เล่มที่ / เลขที่
+    document.getElementById('trVolumeNo').placeholder = txType === 'รายรับ' ? 'เลขเล่มรับบริจาค' : 'เล่มที่';
+    document.getElementById('trDocNo').placeholder = txType === 'รายรับ' ? 'เลขที่รายการ' : 'เลขที่';
+    document.getElementById('trProjectHint').innerText = txType === 'รายรับ'
+      ? 'รายรับที่ระบุโครงการ จะบวกเพิ่มเข้าวงเงินของโครงการนั้นอัตโนมัติ'
+      : 'รายจ่ายที่ระบุโครงการ จะหักจากวงเงินของโครงการนั้น';
+    updateAccountOptions();
+    checkEntryBudgetWarning();
+  }
+
+  // ===== เลขที่รายการ 2 ช่อง: เลขเล่ม / เลขที่ (รวมเป็น "50/7961") =====
+  // ห้ามพิมพ์ / ในแต่ละช่อง; ถ้าวางข้อความรูปแบบ "50/7961" ลงช่องหน้า จะแยกใส่ 2 ช่องให้อัตโนมัติ
+  function onTransNoInput(el) {
+    if (el.id === 'trVolumeNo' && String(el.value).indexOf('/') !== -1) {
+      const i = el.value.indexOf('/');
+      const rest = el.value.slice(i + 1).replace(/\//g, '');
+      el.value = el.value.slice(0, i);
+      if (rest) document.getElementById('trDocNo').value = rest;
+      return;
+    }
+    el.value = String(el.value).replace(/\//g, '');
+  }
+
+  function getTransNoValue() {
+    const volume = String(document.getElementById('trVolumeNo').value || '').trim();
+    const doc = String(document.getElementById('trDocNo').value || '').trim();
+    return { volume: volume, doc: doc, full: volume + '/' + doc };
+  }
+
+  // ใส่ค่าเดิมลง 2 ช่อง: "04/041" -> 04 | 041; เลขเก่าไม่มี / (เช่น PV-202611-0012) -> ใส่ช่องหลังทั้งหมด
+  function setTransNoValue(full) {
+    const text = String(full == null ? '' : full);
+    const i = text.indexOf('/');
+    document.getElementById('trVolumeNo').value = i === -1 ? '' : text.slice(0, i);
+    document.getElementById('trDocNo').value = i === -1 ? text : text.slice(i + 1);
+  }
+
+  // ===== แท็บ 1: ช่องทาง Bank / รหัสบัญชี / จำนวนเงิน-ภาษี / จดจำค่า / แก้ไข-ลบ =====
+  function onCategoryChange() { updateAccountOptions(); }
+
+  // รายการ "รหัสและหมวดบัญชี" ที่สัมพันธ์กับหมวดหมู่ที่เลือก (จากชีต Account_Codes)
+  function updateAccountOptions(keepValue) {
+    const sel = document.getElementById('trAccountCode');
+    const cat = document.getElementById('trCategory').value;
+    const prev = keepValue !== undefined ? keepValue : sel.value;
+    const list = (appData.accountCodes || []).filter(a => a.category === cat);
+    sel.innerHTML = '<option value="">' + (list.length ? '-- ไม่ระบุ --' : '-- ไม่มีรหัสบัญชีสำหรับหมวดนี้ --') + '</option>'
+      + list.map(a => { const v = `${a.code} ${a.name}`; return `<option value="${v}">${v}</option>`; }).join('');
+    if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+  }
+
+  function toggleBankFields() {
+    const isBank = document.getElementById('trMethod').value === 'Bank';
+    document.getElementById('entryBankSection').style.display = isBank ? 'flex' : 'none';
+    if (!isBank) {
+      document.getElementById('trBankName').value = '';
+      document.getElementById('trBankNo').value = '';
+    }
+  }
+
+  // จัดรูปแบบตัวเลขขณะพิมพ์: คั่นหลักพันด้วย , และรองรับทศนิยมไม่เกิน 2 หลัก (เช่น 12500.50 -> 12,500.50)
+  function formatAmountText(raw) {
+    const s = String(raw == null ? '' : raw).replace(/[^0-9.]/g, '');
+    const dot = s.indexOf('.');
+    let intPart = dot === -1 ? s : s.slice(0, dot);
+    const decPart = dot === -1 ? null : s.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+    intPart = intPart.replace(/^0+(?=\d)/, '');
+    const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return decPart === null ? grouped : grouped + '.' + decPart;
+  }
+
+  function parseAmountText(text) {
+    const n = parseFloat(String(text == null ? '' : text).replace(/,/g, ''));
+    return isNaN(n) ? 0 : n;
+  }
+
+  // จัดรูปแบบช่องกรอกจำนวนเงินพร้อมรักษาตำแหน่งเคอร์เซอร์ (ใช้ร่วมกันทุกช่องจำนวนเงิน)
+  function formatAmountInputEl(el) {
+    const caret = el.selectionStart;
+    const digitsBefore = String(el.value).slice(0, caret == null ? el.value.length : caret).replace(/[^0-9.]/g, '').length;
+    el.value = formatAmountText(el.value);
+    if (typeof el.setSelectionRange === 'function') {
+      let pos = 0, count = 0;
+      while (pos < el.value.length && count < digitsBefore) { if (/[0-9.]/.test(el.value[pos])) count++; pos++; }
+      el.setSelectionRange(pos, pos);
+    }
+  }
+
+  function onAmountInput(el) {
+    formatAmountInputEl(el);
+    updateNetAmount();
+    checkEntryBudgetWarning();
+  }
+
+  // ยอดสุทธิ = จำนวนเงิน - (จำนวนเงิน * ภาษีหัก ณ ที่จ่าย % / 100)
+  function calcNetAmount(amount, whtPct) {
+    const wht = Math.min(100, Math.max(0, parseFloat(whtPct) || 0));
+    return Math.round((amount - (amount * wht / 100)) * 100) / 100;
+  }
+
+  // ยอดเงินหัก ณ ที่จ่าย = จำนวนเงิน - ยอดสุทธิ (ผลรวมของสองช่องจึงเท่ากับจำนวนเงินพอดีเสมอ ไม่เหลื่อมสตางค์จากการปัดเศษ)
+  function calcWhtAmount(amount, whtPct) {
+    return Math.round((amount - calcNetAmount(amount, whtPct)) * 100) / 100;
+  }
+
+  function updateNetAmount() {
+    const amt = parseAmountText(document.getElementById('trAmount').value);
+    const pct = document.getElementById('trWhtPct').value;
+    document.getElementById('trWhtAmount').value = formatMoney(calcWhtAmount(amt, pct));
+    document.getElementById('trNetAmount').value = formatMoney(calcNetAmount(amt, pct));
+  }
+
+  function renderEntryHelpers() {
+    const names = Array.from(new Set(appData.transactions.map(t => String(t.contact || '').trim()).filter(Boolean)))
+      .sort((a, b) => a.localeCompare(b, 'th'));
+    document.getElementById('trContactList').innerHTML = names.map(n => `<option value="${n.replace(/"/g, '&quot;')}"></option>`).join('');
+    updateAccountOptions();
+  }
+
+  // จดจำค่าล่าสุดที่บันทึกสำเร็จ: วันที่, ประเภท, ช่องทาง(+Bank/หมายเลข), หมวดหมู่, ผู้บันทึก
+  let rememberedEntry = null;
+  let editingTransId = '';
+
+  function captureRememberedEntry() {
+    rememberedEntry = {
+      date: document.getElementById('trDate').value,
+      type: document.getElementById('trType').value,
+      method: document.getElementById('trMethod').value,
+      bankName: document.getElementById('trBankName').value,
+      bankNo: document.getElementById('trBankNo').value,
+      category: document.getElementById('trCategory').value,
+      recorder: document.getElementById('trRecorder').value
+    };
+  }
+
+  function applyRememberedEntry() {
+    const r = rememberedEntry;
+    if (!r) return;
+    document.getElementById('trDate').value = r.date;
+    document.getElementById('trType').value = r.type;
+    toggleEntryFields();
+    document.getElementById('trCategory').value = r.category;
+    document.getElementById('trMethod').value = r.method;
+    toggleBankFields();
+    document.getElementById('trBankName').value = r.bankName;
+    document.getElementById('trBankNo').value = r.bankNo;
+    document.getElementById('trRecorder').value = r.recorder;
+    updateAccountOptions('');
+  }
+
+  // ล้างฟอร์มเตรียมรับรายการใหม่ (คงค่าที่จดจำไว้ถ้ามี)
+  function resetEntryForm() {
+    document.getElementById('entryForm').reset();
+    clearAttachment();
+    document.getElementById('trDate').value = new Date().toISOString().split('T')[0];
+    toggleEntryFields();
+    toggleBankFields();
+    updateNetAmount();
+    applyRememberedEntry();
+  }
+
+  function setEditMode(on, transId) {
+    editingTransId = on ? transId : '';
+    document.getElementById('entryEditBanner').style.display = on ? 'flex' : 'none';
+    document.getElementById('entryEditId').innerText = on ? transId : '';
+    document.getElementById('trType').disabled = on;
+    document.getElementById('trVolumeNo').disabled = on;
+    document.getElementById('trDocNo').disabled = on;
+    document.getElementById('trFileHint').style.display = on ? 'block' : 'none';
+    document.getElementById('btnSaveTr').innerText = on ? '💾 บันทึกการแก้ไข' : '💾 บันทึกรายการ';
+  }
+
+  function setSelectValueEnsuring(sel, value) {
+    if (value && !Array.from(sel.options).some(o => o.value === value)) {
+      const o = document.createElement('option'); o.value = value; o.textContent = value; sel.appendChild(o);
+    }
+    sel.value = value || '';
+  }
+
+  function startEditTransaction(transId) {
+    const t = appData.transactions.find(x => x.id === transId);
+    if (!t) return;
+    if (t.summaryId) { alert(`รายการนี้ถูกรวมในใบสรุป ${t.summaryId} แล้ว ไม่สามารถแก้ไขได้`); return; }
+    setEditMode(true, transId);
+    setTransNoValue(transId);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(t.date))) document.getElementById('trDate').value = t.date;
+    document.getElementById('trType').value = t.type;
+    toggleEntryFields();
+    setSelectValueEnsuring(document.getElementById('trCategory'), t.category);
+    setSelectValueEnsuring(document.getElementById('trMethod'), t.method);
+    toggleBankFields();
+    document.getElementById('trBankName').value = t.bankName || '';
+    document.getElementById('trBankNo').value = t.bankNo || '';
+    document.getElementById('trProjectId').value = t.projectId || '';
+    updateAccountOptions('');
+    setSelectValueEnsuring(document.getElementById('trAccountCode'), t.accountCode || '');
+    document.getElementById('trContact').value = t.contact || '';
+    document.getElementById('trDesc').value = t.desc || '';
+    document.getElementById('trAmount').value = formatAmountText(Number(t.amount || 0).toFixed(2));
+    document.getElementById('trWhtPct').value = t.whtPct || 0;
+    updateNetAmount();
+    document.getElementById('trRemark').value = t.remark || '';
+    document.getElementById('trRecorder').value = t.recordedBy || '';
+    clearAttachment();
+    checkEntryBudgetWarning();
+    document.getElementById('entryEditBanner').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function cancelEditTransaction() {
+    setEditMode(false);
+    resetEntryForm();
+  }
+
+  function deleteTransactionRow(transId) {
+    const t = appData.transactions.find(x => x.id === transId);
+    if (!t) return;
+    if (t.summaryId) { alert(`รายการนี้ถูกรวมในใบสรุป ${t.summaryId} แล้ว ไม่สามารถลบได้`); return; }
+    if (!confirm(`ยืนยันการลบรายการเลขที่ ${transId}\n"${t.desc}" จำนวน ${formatMoney(t.amount)} บาท\n\nการลบไม่สามารถย้อนกลับได้`)) return;
+    google.script.run.withSuccessHandler(res => {
+      alert(res.message);
+      if (res.success) {
+        if (editingTransId === transId) cancelEditTransaction();
+        loadAllData();
+      }
+    }).deleteTransaction(transId);
+  }
+
+  function checkEntryBudgetWarning() {
+    const txType = document.getElementById('trType').value;
+    const prjId = document.getElementById('trProjectId').value;
+    const amt = parseAmountText(document.getElementById('trAmount').value);
+    const alertBox = document.getElementById('entryBudgetAlert');
+    if (txType !== 'รายจ่าย' || !prjId) { alertBox.style.display = 'none'; return; }
+    const prj = appData.projects.find(p => p.id === prjId);
+    if (!prj) return;
+    let alreadyPaid = prj.totalPaid;
+    if (editingTransId) { // ขณะแก้ไข ไม่นับยอดเดิมของรายการนี้ซ้ำ
+      const old = appData.transactions.find(x => x.id === editingTransId);
+      if (old && old.type === 'รายจ่าย' && old.projectId === prjId) alreadyPaid -= old.amount;
+    }
+    const newTotal = alreadyPaid + amt;
+    if (newTotal > prj.budget) {
+      alertBox.style.display = 'block';
+      alertBox.innerHTML = `⚠️ เกินงบ ${formatMoney(newTotal - prj.budget)} บาท`;
+    } else {
+      alertBox.style.display = 'none';
+    }
+  }
+
+  // ===== ช่องแนบเอกสารแท็บ 1: ปุ่มถ่ายรูป (capture) + ปุ่มเลือกไฟล์/อัลบั้ม ใช้ input จริงที่ซ่อนไว้ =====
+  let attachmentPreviewUrl = '';
+
+  // input ที่มีไฟล์อยู่ (กล้องมาก่อน) ถ้าไม่มีทั้งคู่คืนช่องเลือกไฟล์
+  function getAttachmentInput() {
+    const cam = document.getElementById('trFileCamera');
+    if (cam && cam.files && cam.files.length > 0) return cam;
+    return document.getElementById('trFile');
+  }
+
+  function openAttachmentPicker(kind) {
+    const input = document.getElementById(kind === 'camera' ? 'trFileCamera' : 'trFile');
+    if (input) input.click();
+  }
+
+  // แสดงชื่อไฟล์ (+รูปตัวอย่างเมื่อเป็นรูปภาพ) ของไฟล์ที่เลือกไว้ หรือซ่อนเมื่อไม่มี
+  function updateAttachmentDisplay() {
+    const input = getAttachmentInput();
+    const file = input && input.files && input.files.length > 0 ? input.files[0] : null;
+    const info = document.getElementById('trFileInfo');
+    const img = document.getElementById('trFilePreview');
+    if (attachmentPreviewUrl) { URL.revokeObjectURL(attachmentPreviewUrl); attachmentPreviewUrl = ''; }
+    if (!file) {
+      info.style.display = 'none';
+      img.style.display = 'none';
+      img.src = '';
+      document.getElementById('trFileName').innerText = '';
+      return;
+    }
+    const sizeText = file.size >= 1048576 ? (file.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(file.size / 1024)) + ' KB';
+    document.getElementById('trFileName').innerText = `${file.name || 'ไฟล์แนบ'} (${sizeText})`;
+    if (String(file.type || '').toLowerCase().indexOf('image/') === 0) {
+      attachmentPreviewUrl = URL.createObjectURL(file);
+      img.src = attachmentPreviewUrl;
+      img.style.display = 'block';
+    } else {
+      img.style.display = 'none';
+      img.src = '';
+    }
+    info.style.display = 'flex';
+  }
+
+  // ล้างค่าทั้ง 2 input (ปุ่มล้างไฟล์ / หลังบันทึกเสร็จ / ยกเลิกแก้ไข)
+  function clearAttachment() {
+    const cam = document.getElementById('trFileCamera');
+    const file = document.getElementById('trFile');
+    if (cam) cam.value = '';
+    if (file) file.value = '';
+    updateAttachmentDisplay();
+  }
+
+  function readFileAsBase64(fileInput) {
+    return new Promise((resolve, reject) => {
+      if (!fileInput.files || fileInput.files.length === 0) { resolve({ data: '', name: '', mime: '' }); return; }
+      const file = fileInput.files[0];
+      const reader = new FileReader();
+      reader.onload = e => resolve({ data: e.target.result, name: file.name, mime: file.type });
+      reader.onerror = err => reject(err);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // ===== ไฟล์แนบแท็บ 1: ถ่ายรูป/เลือกไฟล์, ย่อรูปด้วย canvas ก่อนส่ง, ตรวจ PDF ไม่เกิน 10 MB =====
+  const ATTACH_MAX_IMAGE_WIDTH = 1400;
+  const ATTACH_JPEG_QUALITY = 0.8;
+  const ATTACH_KEEP_ORIGINAL_BYTES = 400 * 1024;
+  const ATTACH_MAX_PDF_BYTES = 10 * 1024 * 1024;
+
+  // คืนข้อความผิดพลาด หรือ '' ถ้าไฟล์ใช้ได้ (รูปภาพ หรือ PDF ไม่เกิน 10 MB)
+  function validateAttachmentFile(file) {
+    if (!file) return '';
+    const type = String(file.type || '').toLowerCase();
+    const isPdf = type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+    const isImage = type.indexOf('image/') === 0;
+    if (!isPdf && !isImage) return 'รองรับเฉพาะรูปภาพและไฟล์ PDF เท่านั้น';
+    if (isPdf && file.size > ATTACH_MAX_PDF_BYTES) {
+      return `ไฟล์ PDF ต้องมีขนาดไม่เกิน 10 MB (ไฟล์นี้ ${(file.size / 1048576).toFixed(1)} MB)`;
+    }
+    return '';
+  }
+
+  // ไฟล์จากทั้งปุ่มถ่ายรูปและปุ่มเลือกไฟล์ผ่านการตรวจเดียวกัน; เลือกจากช่องหนึ่งจะล้างอีกช่อง (แนบได้ไฟล์เดียว)
+  function onAttachmentChosen(input) {
+    const err = validateAttachmentFile(input.files && input.files[0]);
+    if (err) { alert(err); input.value = ''; updateAttachmentDisplay(); return; }
+    const other = document.getElementById(input.id === 'trFileCamera' ? 'trFile' : 'trFileCamera');
+    if (other && input.files && input.files.length > 0) other.value = '';
+    updateAttachmentDisplay();
+  }
+
+  function calcScaledSize(w, h, maxW) {
+    if (w <= maxW) return { width: w, height: h };
+    return { width: maxW, height: Math.max(1, Math.round(h * (maxW / w))) };
+  }
+
+  function approxDataUrlBytes(dataUrl) {
+    const i = dataUrl.indexOf(',');
+    return Math.floor((i === -1 ? dataUrl : dataUrl.slice(i + 1)).length * 3 / 4);
+  }
+
+  // ย่อรูปด้วย <canvas> (กว้างไม่เกิน 1400px, JPEG คุณภาพ ~0.8; ถ้ายังใหญ่กว่า ~1 MB ลดคุณภาพลงทีละขั้น)
+  function encodeImageToJpeg(source, srcW, srcH) {
+    const size = calcScaledSize(srcW, srcH, ATTACH_MAX_IMAGE_WIDTH);
+    const canvas = document.createElement('canvas');
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const c2d = canvas.getContext('2d');
+    c2d.fillStyle = '#ffffff'; // พื้นขาวสำหรับ PNG โปร่งใส
+    c2d.fillRect(0, 0, size.width, size.height);
+    c2d.drawImage(source, 0, 0, size.width, size.height);
+    let q = ATTACH_JPEG_QUALITY;
+    let dataUrl = canvas.toDataURL('image/jpeg', q);
+    while (approxDataUrlBytes(dataUrl) > 1024 * 1024 && q > 0.5) {
+      q = Math.round((q - 0.1) * 10) / 10;
+      dataUrl = canvas.toDataURL('image/jpeg', q);
+    }
+    return { dataUrl: dataUrl, width: size.width, height: size.height, quality: q, bytes: approxDataUrlBytes(dataUrl) };
+  }
+
+  function loadImageViaElement(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve({ source: img, width: img.naturalWidth, height: img.naturalHeight }); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาเลือกไฟล์ JPG/PNG หรือถ่ายภาพใหม่')); };
+      img.src = url;
+    });
+  }
+
+  function loadImageSource(file) {
+    if (window.createImageBitmap) {
+      return createImageBitmap(file)
+        .then(bmp => ({ source: bmp, width: bmp.width, height: bmp.height }))
+        .catch(() => loadImageViaElement(file));
+    }
+    return loadImageViaElement(file);
+  }
+
+  // เตรียมไฟล์แนบของแท็บ 1: PDF ส่งตามเดิม (ตรวจ ≤10 MB), รูปภาพย่อขนาดก่อนส่ง
+  async function prepareAttachment(fileInput) {
+    if (!fileInput.files || fileInput.files.length === 0) return { data: '', name: '', mime: '' };
+    const file = fileInput.files[0];
+    const err = validateAttachmentFile(file);
+    if (err) throw new Error(err);
+    const type = String(file.type || '').toLowerCase();
+    if (type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) {
+      const pdf = await readFileAsBase64(fileInput);
+      pdf.mime = 'application/pdf';
+      return pdf;
+    }
+    const img = await loadImageSource(file);
+    const alreadySmall = img.width <= ATTACH_MAX_IMAGE_WIDTH && file.size <= ATTACH_KEEP_ORIGINAL_BYTES;
+    if (alreadySmall) {
+      if (img.source && typeof img.source.close === 'function') img.source.close();
+      return readFileAsBase64(fileInput); // เล็กอยู่แล้ว ไม่ต้องเข้ารหัสซ้ำ
+    }
+    const enc = encodeImageToJpeg(img.source, img.width, img.height);
+    if (img.source && typeof img.source.close === 'function') img.source.close();
+    if (img.width <= ATTACH_MAX_IMAGE_WIDTH && enc.bytes >= file.size) {
+      return readFileAsBase64(fileInput); // ย่อแล้วไม่เล็กลง ใช้ไฟล์เดิม
+    }
+    const base = String(file.name || 'photo').replace(/\.[^.]*$/, '') || 'photo';
+    return { data: enc.dataUrl, name: base + '.jpg', mime: 'image/jpeg' };
+  }
+
+  async function handleSaveTransaction(e) {
+    e.preventDefault();
+    const btn = document.getElementById('btnSaveTr');
+    // เลขที่รายการ: ต้องกรอกทั้ง 2 ช่อง (ตอนแก้ไขรายการเดิมช่องถูกล็อก ใช้เลขเดิม)
+    if (!editingTransId) {
+      const no = getTransNoValue();
+      if (!no.volume || !no.doc) {
+        alert('กรุณากรอกเลขที่รายการให้ครบทั้ง 2 ช่อง (เช่น 50 / 7961)');
+        (no.volume ? document.getElementById('trDocNo') : document.getElementById('trVolumeNo')).focus();
+        return;
+      }
+    }
+    const amount = parseAmountText(document.getElementById('trAmount').value);
+    if (!(amount > 0)) { alert('กรุณากรอกจำนวนเงินให้มากกว่า 0'); return; }
+    const whtPct = parseFloat(document.getElementById('trWhtPct').value) || 0;
+    if (whtPct < 0 || whtPct > 100) { alert('ภาษีหัก ณ ที่จ่าย (%) ต้องอยู่ระหว่าง 0-100'); return; }
+    if (document.getElementById('trMethod').value === 'Bank' && !document.getElementById('trBankName').value) {
+      alert('กรุณาเลือกธนาคาร เมื่อเลือกช่องทาง Bank'); return;
+    }
+    btn.disabled = true;
+    try {
+      const fileObj = await prepareAttachment(getAttachmentInput());
+      const isBank = document.getElementById('trMethod').value === 'Bank';
+      const payload = {
+        date: document.getElementById('trDate').value,
+        customId: editingTransId ? editingTransId : getTransNoValue().full,
+        type: document.getElementById('trType').value,
+        method: document.getElementById('trMethod').value,
+        bankName: isBank ? document.getElementById('trBankName').value : '',
+        bankNo: isBank ? document.getElementById('trBankNo').value : '',
+        category: document.getElementById('trCategory').value,
+        projectId: document.getElementById('trProjectId').value,
+        accountCode: document.getElementById('trAccountCode').value,
+        contact: document.getElementById('trContact').value,
+        desc: document.getElementById('trDesc').value,
+        amount: amount,
+        whtPct: whtPct,
+        remark: document.getElementById('trRemark').value,
+        recordedBy: document.getElementById('trRecorder').value,
+        fileData: fileObj.data, fileName: fileObj.name, fileMime: fileObj.mime
+      };
+      if (editingTransId) {
+        payload.transId = editingTransId;
+        google.script.run.withSuccessHandler(res => {
+          btn.disabled = false;
+          alert(res.message);
+          if (res.success) { setEditMode(false); resetEntryForm(); loadAllData(); }
+        }).updateTransaction(payload);
+      } else {
+        google.script.run.withSuccessHandler(res => {
+          btn.disabled = false;
+          alert(res.message);
+          if (res.success) {
+            captureRememberedEntry(); // จดจำ วันที่/ประเภท/ช่องทาง(+Bank)/หมวดหมู่/ผู้บันทึก ไว้สำหรับรายการถัดไป
+            resetEntryForm();
+            loadAllData();
+          }
+        }).saveTransaction(payload);
+      }
+    } catch (err) { btn.disabled = false; alert(err.message); }
+  }
+
+  let trFilter = 'ALL';
+  const TR_FILTER_STYLES = {
+    ALL: ['btn-primary', 'btn-outline-primary'],
+    INCOME: ['btn-success', 'btn-outline-success'],
+    EXPENSE: ['btn-danger', 'btn-outline-danger']
+  };
+
+  function setTrFilter(f) {
+    trFilter = TR_FILTER_STYLES[f] ? f : 'ALL';
+    renderTransactionsTable();
+  }
+
+  function renderTransactionsTable() {
+    const tbody = document.getElementById('trTableBody');
+    tbody.innerHTML = '';
+    const all = [...appData.transactions].reverse();
+    const typeOf = t => String(t.type || '').trim();
+    const cntIncome = all.filter(t => typeOf(t) === 'รายรับ').length;
+    const cntExpense = all.filter(t => typeOf(t) === 'รายจ่าย').length;
+    document.getElementById('trCntAll').innerText = all.length;
+    document.getElementById('trCntIncome').innerText = cntIncome;
+    document.getElementById('trCntExpense').innerText = cntExpense;
+    document.querySelectorAll('#trFilterGroup button').forEach(b => {
+      const f = b.getAttribute('data-filter');
+      const [on, off] = TR_FILTER_STYLES[f];
+      b.classList.remove(on, off);
+      b.classList.add(f === trFilter ? on : off);
+    });
+    const list = trFilter === 'INCOME' ? all.filter(t => typeOf(t) === 'รายรับ')
+               : trFilter === 'EXPENSE' ? all.filter(t => typeOf(t) === 'รายจ่าย')
+               : all;
+    if (list.length === 0) {
+      const emptyMsg = trFilter === 'INCOME' ? 'ไม่พบรายการรายรับ' : trFilter === 'EXPENSE' ? 'ไม่พบรายการรายจ่าย' : 'ยังไม่มีรายการรับ-จ่าย';
+      tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">${emptyMsg}</td></tr>`;
+      return;
+    }
+    list.forEach(t => {
+      const isIncome = typeOf(t) === 'รายรับ';
+      const summaryColHtml = isIncome
+        ? '-'
+        : (t.summaryId ? `<span class="badge bg-secondary">${t.summaryId}</span>` : '<span class="badge bg-light text-dark border">ยังไม่สรุป</span>');
+      // แก้ไข/ลบ ได้เฉพาะรายการที่ยังไม่ถูกรวมในใบสรุป
+      const safeId = String(t.id).replace(/"/g, '&quot;');
+      const actionHtml = t.summaryId
+        ? '<span class="text-muted">-</span>'
+        : `<button type="button" class="btn btn-sm btn-outline-primary py-0 me-1" data-id="${safeId}" onclick="startEditTransaction(this.dataset.id)">แก้ไข</button>`
+          + `<button type="button" class="btn btn-sm btn-outline-danger py-0" data-id="${safeId}" onclick="deleteTransactionRow(this.dataset.id)">ลบ</button>`;
+      tbody.innerHTML += `
+        <tr>
+          <td class="fw-bold">${t.id}</td><td>${t.date}</td>
+          <td><span class="badge ${isIncome ? 'bg-success' : 'bg-danger'}">${t.type} (${t.method})</span></td>
+          <td>${t.desc}</td><td class="text-end fw-bold">${formatMoney(t.amount)}</td>
+          <td>${t.fileUrl ? `<a href="${t.fileUrl}" target="_blank" class="btn btn-sm btn-outline-primary py-0">เปิด</a>` : '-'}</td>
+          <td>${summaryColHtml}</td>
+          <td class="text-center text-nowrap">${actionHtml}</td>
+        </tr>`;
+    });
+  }
+
+  function toggleSummaryFilterMode() {
+    const mode = document.getElementById('sumFilterMode').value;
+    document.querySelectorAll('.sum-mode-date').forEach(el => el.style.display = mode === 'DATE' ? 'block' : 'none');
+    document.querySelectorAll('.sum-mode-id').forEach(el => el.style.display = mode === 'ID' ? 'block' : 'none');
+  }
+
+  function renderSummarySelectors() {
+    const expenseTransactions = appData.transactions.filter(t => t.type === 'รายจ่าย');
+    const sStart = document.getElementById('sumStartId'), sEnd = document.getElementById('sumEndId');
+    sStart.innerHTML = ''; sEnd.innerHTML = '';
+    expenseTransactions.forEach((t, idx) => {
+      sStart.innerHTML += `<option value="${idx}">${t.id} (${t.desc})</option>`;
+      sEnd.innerHTML += `<option value="${idx}">${t.id} (${t.desc})</option>`;
+    });
+    if (expenseTransactions.length > 0) sEnd.value = expenseTransactions.length - 1;
+
+    const reqSumSel = document.getElementById('reqSummaryId');
+    reqSumSel.innerHTML = '<option value="">-- ไม่ได้อ้างอิงใบสรุป --</option>';
+    appData.summaries.forEach(s => {
+      if (s.voucherStatus === 'พร้อมใช้แนบใบสำคัญจ่าย') {
+        reqSumSel.innerHTML += `<option value="${s.sumId}">${s.sumId} (${formatMoney(s.totalExp)} บ.)</option>`;
+      }
+    });
+  }
+
+  function addDepositRow() {
+    const container = document.getElementById('depositRowsContainer');
+    const newRow = document.createElement('div');
+    newRow.className = 'row g-2 mb-2 deposit-row align-items-center';
+    newRow.innerHTML = `
+      <div class="col-md-7">
+        <input type="text" class="form-control form-control-sm dep-bank" placeholder="ชื่อธนาคาร / เลขที่บัญชี">
+      </div>
+      <div class="col-md-4">
+        <input type="number" step="0.01" class="form-control form-control-sm dep-amount text-end" placeholder="จำนวนเงิน (บาท)">
+      </div>
+      <div class="col-md-1 text-center">
+        <button type="button" class="btn btn-sm btn-outline-danger w-100 no-print" onclick="removeDepositRow(this)">✕</button>
+      </div>
+    `;
+    container.appendChild(newRow);
+  }
+
+  function removeDepositRow(btn) {
+    const rows = document.querySelectorAll('.deposit-row');
+    if (rows.length > 1) {
+      btn.closest('.deposit-row').remove();
+    } else {
+      alert('ต้องมีช่องนำฝากอย่างน้อย 1 ช่องครับ');
+    }
+  }
+
+  function previewSummary() {
+    const mode = document.getElementById('sumFilterMode').value;
+    const onlyUnlocked = document.getElementById('sumOnlyUnlocked').checked;
+    const expenseTransactions = appData.transactions.filter(t => t.type === 'รายจ่าย');
+    let openingBal = parseFloat(appData.settings['OPENING_BALANCE']) || 0;
+    let beforeList = [], selectedList = [], criteriaText = '';
+
+    if (mode === 'DATE') {
+      const startD = document.getElementById('sumStartDate').value, endD = document.getElementById('sumEndDate').value;
+      criteriaText = `ช่วงวันที่: ${startD} ถึง ${endD}`;
+      expenseTransactions.forEach(t => {
+        if (t.date < startD) beforeList.push(t);
+        else if (t.date >= startD && t.date <= endD && (!onlyUnlocked || !t.summaryId)) selectedList.push(t);
+      });
+    } else {
+      const startIdx = parseInt(document.getElementById('sumStartId').value) || 0;
+      const endIdx = parseInt(document.getElementById('sumEndId').value) || 0;
+      const minI = Math.min(startIdx, endIdx), maxI = Math.max(startIdx, endIdx);
+      criteriaText = `ช่วงเลขที่: ${expenseTransactions[minI]?.id || '-'} ถึง ${expenseTransactions[maxI]?.id || '-'}`;
+      expenseTransactions.forEach((t, idx) => {
+        if (idx < minI) beforeList.push(t);
+        else if (idx >= minI && idx <= maxI && (!onlyUnlocked || !t.summaryId)) selectedList.push(t);
+      });
+    }
+
+    beforeList.forEach(t => openingBal -= t.amount);
+    let totalInc = 0, totalExp = 0;
+    const tbody = document.getElementById('sumPreviewBody');
+    tbody.innerHTML = '';
+    if (selectedList.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger py-3">ไม่พบรายการรายจ่าย</td></tr>';
+    } else {
+      selectedList.forEach((t, i) => {
+        const exp = t.amount;
+        totalExp += exp;
+        tbody.innerHTML += `<tr><td class="text-center">${i+1}</td><td class="text-center">${t.date}</td><td class="text-center fw-bold">${t.id}</td><td class="text-center">${t.method}</td><td>${t.desc}</td><td class="text-end text-danger fw-bold">${formatMoney(exp)}</td><td>${t.remark || '-'}</td></tr>`;
+      });
+    }
+    const closingBal = openingBal - totalExp;
+    document.getElementById('printCriteriaText').innerText = criteriaText;
+    document.getElementById('sumOpeningBal').innerText = formatMoney(openingBal);
+    document.getElementById('sumTotalExp').innerText = formatMoney(totalExp);
+    document.getElementById('sumClosingBal').innerText = formatMoney(closingBal);
+
+    currentPreviewSummary = { selectedIds: selectedList.map(t => t.id), criteriaText, openingBal, totalInc, totalExp, closingBal };
+  }
+
+  function handleSaveSummaryBatch() {
+    if (currentPreviewSummary.selectedIds.length === 0) { alert('กรุณากดคำนวณใบสรุปก่อน'); return; }
+    
+    let depositDetailsArr = [];
+    let totalDepositAmt = 0;
+    document.querySelectorAll('.deposit-row').forEach(row => {
+      const bank = row.querySelector('.dep-bank').value.trim();
+      const amt = parseFloat(row.querySelector('.dep-amount').value) || 0;
+      if (bank || amt > 0) {
+        depositDetailsArr.push(`${bank}: ${formatMoney(amt)} บาท`);
+        totalDepositAmt += amt;
+      }
+    });
+
+    const btn = document.getElementById('btnLockSummary');
+    btn.disabled = true;
+    const payload = {
+      ...currentPreviewSummary,
+      depositDetailsStr: depositDetailsArr.length > 0 ? depositDetailsArr.join(' | ') : '-',
+      totalDepositAmt: totalDepositAmt,
+      preparer: document.getElementById('sumPreparer').value,
+      treasurer: document.getElementById('sumTreasurer').value
+    };
+
+    google.script.run.withSuccessHandler(res => {
+      btn.disabled = false;
+      alert(res.message);
+      if (res.success) { document.getElementById('printSumIdBadge').innerText = 'เลขที่ใบสรุป: ' + res.sumId; loadAllData(); }
+    }).createSummaryBatch(payload);
+  }
+
+  function autoFillFromSummary() {
+    const sumId = document.getElementById('reqSummaryId').value;
+    if (!sumId) return;
+    const sumObj = appData.summaries.find(s => s.sumId === sumId);
+    if (sumObj) {
+      document.getElementById('reqAmount').value = sumObj.totalExp;
+      document.getElementById('reqTitle').value = `ขอเบิกเงินตามใบสรุปเลขที่ ${sumObj.sumId}`;
+      checkApprovalMatrixAndBudget();
+    }
+  }
+
+  function getReqCountByAmount(amt) {
+    if (amt <= 5000) return 1;
+    if (amt <= 30000) return 2;
+    if (amt <= 100000) return 3;
+    return 4;
+  }
+
+  function checkApprovalMatrixAndBudget() {
+    const amt = parseFloat(document.getElementById('reqAmount').value) || 0;
+    const count = amt > 0 ? getReqCountByAmount(amt) : 0;
+    document.getElementById('reqMatrixHint').innerText = `กรรมการต้องอนุมัติ: ${count} ท่าน (จาก 7 ท่าน)`;
+
+    const prjId = document.getElementById('reqProjectId').value;
+    const alertBox = document.getElementById('reqBudgetAlert');
+    if (!prjId || amt <= 0) { alertBox.style.display = 'none'; return ''; }
+    const prj = appData.projects.find(p => p.id === prjId);
+    if (!prj) return '';
+    const projected = prj.totalPaid + prj.totalPending + amt;
+    if (projected > prj.budget) {
+      const msg = `เกินงบประมาณโครงการ "${prj.name}" อยู่ ${formatMoney(projected - prj.budget)} บาท`;
+      alertBox.style.display = 'block';
+      alertBox.innerHTML = `⚠️ ${msg}`;
+      return msg;
+    } else {
+      alertBox.style.display = 'none';
+      return '';
+    }
+  }
+
+  // ===== ช่องแนบไฟล์หลักฐานแท็บ 3: ปุ่มถ่ายรูป + ปุ่มเลือกไฟล์/อัลบั้ม (ทำงานเหมือนแท็บ 1 ใช้ตัวตรวจ/ตัวย่อรูปเดียวกัน) =====
+  let reqAttachmentPreviewUrl = '';
+
+  function getReqAttachmentInput() {
+    const cam = document.getElementById('reqFileCamera');
+    if (cam && cam.files && cam.files.length > 0) return cam;
+    return document.getElementById('reqFile');
+  }
+
+  function openReqAttachmentPicker(kind) {
+    const input = document.getElementById(kind === 'camera' ? 'reqFileCamera' : 'reqFile');
+    if (input) input.click();
+  }
+
+  function updateReqAttachmentDisplay() {
+    const input = getReqAttachmentInput();
+    const file = input && input.files && input.files.length > 0 ? input.files[0] : null;
+    const info = document.getElementById('reqFileInfo');
+    const img = document.getElementById('reqFilePreview');
+    if (reqAttachmentPreviewUrl) { URL.revokeObjectURL(reqAttachmentPreviewUrl); reqAttachmentPreviewUrl = ''; }
+    if (!file) {
+      info.style.display = 'none';
+      img.style.display = 'none';
+      img.src = '';
+      document.getElementById('reqFileName').innerText = '';
+      return;
+    }
+    const sizeText = file.size >= 1048576 ? (file.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(file.size / 1024)) + ' KB';
+    document.getElementById('reqFileName').innerText = `${file.name || 'ไฟล์แนบ'} (${sizeText})`;
+    if (String(file.type || '').toLowerCase().indexOf('image/') === 0) {
+      reqAttachmentPreviewUrl = URL.createObjectURL(file);
+      img.src = reqAttachmentPreviewUrl;
+      img.style.display = 'block';
+    } else {
+      img.style.display = 'none';
+      img.src = '';
+    }
+    info.style.display = 'flex';
+  }
+
+  function clearReqAttachment() {
+    const cam = document.getElementById('reqFileCamera');
+    const file = document.getElementById('reqFile');
+    if (cam) cam.value = '';
+    if (file) file.value = '';
+    updateReqAttachmentDisplay();
+  }
+
+  function onReqAttachmentChosen(input) {
+    const err = validateAttachmentFile(input.files && input.files[0]);
+    if (err) { alert(err); input.value = ''; updateReqAttachmentDisplay(); return; }
+    const other = document.getElementById(input.id === 'reqFileCamera' ? 'reqFile' : 'reqFileCamera');
+    if (other && input.files && input.files.length > 0) other.value = '';
+    updateReqAttachmentDisplay();
+  }
+
+  async function handleSubmitApproval(e) {
+    e.preventDefault();
+    const attachInput = getReqAttachmentInput();
+    if (!attachInput.files || attachInput.files.length === 0) {
+      alert('กรุณาแนบไฟล์หลักฐาน (ถ่ายรูปหรือเลือกไฟล์)');
+      return;
+    }
+    const warningMsg = checkApprovalMatrixAndBudget();
+    if (warningMsg && !confirm(`⚠️ ${warningMsg}\n\nต้องการส่งคำขอต่อหรือไม่?`)) return;
+
+    const btn = document.getElementById('btnSubmitReq');
+    btn.disabled = true;
+    try {
+      const fileObj = await prepareAttachment(attachInput);
+      const payload = {
+        requester: document.getElementById('reqRequester').value,
+        title: document.getElementById('reqTitle').value,
+        summaryId: document.getElementById('reqSummaryId').value,
+        amount: document.getElementById('reqAmount').value,
+        projectId: document.getElementById('reqProjectId').value,
+        budgetWarning: warningMsg,
+        fileData: fileObj.data, fileName: fileObj.name, fileMime: fileObj.mime
+      };
+      google.script.run.withSuccessHandler(res => {
+        btn.disabled = false;
+        alert(res.message);
+        if (res.success) { document.getElementById('approvalForm').reset(); clearReqAttachment(); loadAllData(); }
+      }).submitApprovalRequest(payload);
+    } catch (err) { btn.disabled = false; alert(err.message); }
+  }
+
+  function getChannelBadgeHtml(log) {
+    const isLine = log && (log.channel === 'LINE' || String(log.reason || '').indexOf('LINE') !== -1);
+    if (isLine) {
+      return '<span class="badge bg-success ms-1">💬 กดผ่าน LINE</span>';
+    }
+    return '<span class="badge bg-primary ms-1">🌐 หน้าเว็บ (PIN)</span>';
+  }
+
+  function escapeJsStr(str) {
+    return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  }
+
+  // ===== BATCH CERT START =====
+  const CERT_BATCH_WARN_LIMIT = 50;
+  const certSelected = new Set();
+  let certFilter = { from: '', to: '', status: 'ALL' }; // status: ALL | PENDING | APPROVED
+  const CERT_STATUS_LABEL = { PENDING: 'รออนุมัติ', APPROVED: 'อนุมัติแล้ว' };
+  const CERT_STATUS_STYLES = {
+    ALL: ['btn-primary', 'btn-outline-primary'],
+    PENDING: ['btn-warning', 'btn-outline-warning'],
+    APPROVED: ['btn-success', 'btn-outline-success']
+  };
+
+  // แปลงค่าจาก URL (?filter= / ?status=) เป็นสถานะฟิลเตอร์; ค่าที่ไม่รู้จัก = ALL
+  function normalizeCertStatus(v) {
+    const s = String(v || '').trim().toLowerCase();
+    if (s === 'pending' || s === 'waiting' || s === 'รออนุมัติ') return 'PENDING';
+    if (s === 'approved' || s === 'อนุมัติแล้ว') return 'APPROVED';
+    return 'ALL';
+  }
+
+  function escHtml(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  // รายการที่ผ่านตัวกรองช่วงวันที่ขอเบิก (ใหม่ -> เก่า) ยังไม่กรองสถานะ — ใช้นับตัวเลขบนปุ่มสถานะ
+  function getDateFilteredApprovals() {
+    const f = certFilter;
+    return [...appData.approvals].reverse().filter(a => {
+      const d = String(a.reqDate || '').slice(0, 10);
+      if (f.from && (!d || d < f.from)) return false;
+      if (f.to && (!d || d > f.to)) return false;
+      return true;
+    });
+  }
+
+  // รายการที่แสดงบนหน้าจอ = ช่วงวันที่ + สถานะที่เลือก
+  function getVisibleApprovals() {
+    const label = CERT_STATUS_LABEL[certFilter.status];
+    return getDateFilteredApprovals().filter(a => !label || a.status === label);
+  }
+
+  // เก็บเฉพาะรายการที่ยังมีอยู่ แสดงอยู่ และสถานะอนุมัติแล้ว
+  function pruneCertSelection() {
+    const ok = new Set(getVisibleApprovals().filter(a => a.status === 'อนุมัติแล้ว').map(a => a.reqId));
+    Array.from(certSelected).forEach(id => { if (!ok.has(id)) certSelected.delete(id); });
+  }
+
+  // เรียงสำหรับพิมพ์: วันที่ขอเบิกเก่า -> ใหม่ แล้วตามเลข Ref
+  function getSelectedCertRequests() {
+    return appData.approvals
+      .filter(a => certSelected.has(a.reqId) && a.status === 'อนุมัติแล้ว')
+      .sort((x, y) => String(x.reqDate || '').localeCompare(String(y.reqDate || '')) || String(x.reqId).localeCompare(String(y.reqId)));
+  }
+
+  function updateCertToolbar() {
+    const n = certSelected.size;
+    document.getElementById('certSelCount').innerText = `เลือกแล้ว ${n} ใบ`;
+    const btn = document.getElementById('btnPrintSelectedCerts');
+    btn.innerText = `🖨️ พิมพ์ที่เลือก (${n})`;
+    btn.disabled = n === 0;
+
+    // ตัวเลขบนปุ่มสถานะ (นับจากรายการที่อยู่ในช่วงวันที่) และสีปุ่มที่เลือกอยู่
+    const inRange = getDateFilteredApprovals();
+    document.getElementById('certCntAll').innerText = inRange.length;
+    document.getElementById('certCntPending').innerText = inRange.filter(a => a.status === CERT_STATUS_LABEL.PENDING).length;
+    document.getElementById('certCntApproved').innerText = inRange.filter(a => a.status === CERT_STATUS_LABEL.APPROVED).length;
+    document.querySelectorAll('#certStatusGroup button').forEach(b => {
+      const f = b.getAttribute('data-filter');
+      const [on, off] = CERT_STATUS_STYLES[f];
+      b.classList.remove(on, off);
+      b.classList.add(f === certFilter.status ? on : off);
+    });
+  }
+
+  // เปลี่ยนช่วงวันที่ (คงสถานะที่เลือกไว้)
+  function applyCertFilter() {
+    certFilter.from = document.getElementById('certFilterFrom').value || '';
+    certFilter.to = document.getElementById('certFilterTo').value || '';
+    renderApprovalsView();
+  }
+
+  function setCertStatusFilter(s) {
+    certFilter.status = CERT_STATUS_STYLES[s] ? s : 'ALL';
+    renderApprovalsView();
+  }
+
+  function toggleCertSelect(reqId, checked) {
+    if (checked) certSelected.add(reqId); else certSelected.delete(reqId);
+    updateCertToolbar();
+  }
+
+  function selectAllVisibleCerts(on) {
+    certSelected.clear();
+    if (on) getVisibleApprovals().filter(a => a.status === 'อนุมัติแล้ว').forEach(a => certSelected.add(a.reqId));
+    renderApprovalsView();
+  }
+
+  // HTML ใบรับรอง 1 ใบ (ใช้ class ไม่ใช้ id เพื่อไม่ให้ id ซ้ำเมื่อพิมพ์หลายใบ)
+  function buildCertificateHtml(req) {
+    const assocName = (appData.settings && appData.settings['ASSOCIATION_NAME']) || 'สมาคมนามธารีสังคัตแห่งประเทศไทย';
+    const project = req.projectId ? req.projectId : '-';
+    let rows = '';
+    if (req.auditTrail && req.auditTrail.length > 0) {
+      req.auditTrail.forEach((log, idx) => {
+        const cls = log.decision === 'อนุมัติ' ? 'text-success' : 'text-danger';
+        rows += `<tr>
+          <td class="text-center">${idx + 1}</td>
+          <td><b>${escHtml(log.committeeName)}</b></td>
+          <td class="text-center">${escHtml(log.role)}</td>
+          <td class="text-center ${cls} fw-bold">${escHtml(log.decision)}</td>
+          <td class="text-center">${getChannelBadgeHtml(log)}</td>
+          <td>${escHtml(log.reason)}</td>
+          <td class="text-center">${escHtml(log.timestamp)}</td>
+        </tr>`;
+      });
+    } else {
+      rows = '<tr><td colspan="7" class="text-center text-muted">ยังไม่มีประวัติ</td></tr>';
+    }
+    return `
+      <div class="cert-page" data-req-id="${escHtml(req.reqId)}">
+        <div class="text-center mb-4">
+          <h4 class="fw-bold mb-1">${escHtml(assocName)}</h4>
+          <h5 class="fw-bold text-success">ใบรับรองการอนุมัติเบิกจ่ายเงิน (Approval Certificate)</h5>
+          <p class="text-muted small mb-0">เอกสารรับรองมติการอนุมัติจากคณะกรรมการสมาคม</p>
+        </div>
+        <div class="border rounded p-3 mb-3 bg-light">
+          <div class="row g-2 small">
+            <div class="col-6"><b>Ref No (เลขที่คำขอ):</b> <span class="text-primary fw-bold">${escHtml(req.reqId)}</span></div>
+            <div class="col-6"><b>วันที่ขอเบิก:</b> ${escHtml(req.reqDate)}</div>
+            <div class="col-6"><b>ผู้ขอเบิก:</b> ${escHtml(req.requester)}</div>
+            <div class="col-6"><b>ยอดเงินขอเบิก:</b> <span class="text-danger fw-bold">${formatMoney(req.amount)}</span> บาท</div>
+            <div class="col-12"><b>เรื่อง/รายละเอียด:</b> ${escHtml(req.title)}</div>
+            <div class="col-6"><b>อ้างอิงใบสรุป:</b> ${escHtml(req.summaryId || '-')}</div>
+            <div class="col-6"><b>โครงการงบประมาณ:</b> ${escHtml(project)}</div>
+          </div>
+        </div>
+        <h6 class="fw-bold text-secondary mb-2">รายชื่อกรรมการผู้ลงมติอนุมัติ (Audit Trail):</h6>
+        <table class="table table-bordered table-sm align-middle small mb-4">
+          <thead class="table-light text-center">
+            <tr><th>ลำดับ</th><th>ชื่อ-นามสกุลกรรมการ</th><th>ตำแหน่ง</th><th>มติ</th><th>ช่องทาง</th><th>เหตุผล</th><th>วันเวลาที่ลงมติ</th></tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div class="row mt-5 pt-4 text-center cert-sign">
+          <div class="col-6">
+            <div class="mb-2">ลงชื่อ ............................................................ ผู้ตรวจสอบเอกสาร</div>
+            <div class="small text-muted">( ............................................................ )</div>
+          </div>
+          <div class="col-6">
+            <div class="mb-2">ลงชื่อ ............................................................ นายกสมาคม / ผู้มีอำนาจ</div>
+            <div class="small text-muted">( ............................................................ )</div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function printSelectedCertificates() {
+    const reqs = getSelectedCertRequests();
+    if (reqs.length === 0) { alert('กรุณาเลือกใบรับรองที่ต้องการพิมพ์อย่างน้อย 1 ใบ'); return; }
+    if (reqs.length > CERT_BATCH_WARN_LIMIT &&
+        !confirm(`คุณเลือกพิมพ์ ${reqs.length} ใบ (เกิน ${CERT_BATCH_WARN_LIMIT} ใบ) อาจใช้เวลานานหรือทำให้เบราว์เซอร์ช้า\n\nต้องการพิมพ์ต่อหรือไม่?`)) return;
+    const root = document.getElementById('batchCertPrint');
+    root.innerHTML = reqs.map(buildCertificateHtml).join('');
+    document.body.classList.add('printing-batch');
+    const cleanup = () => {
+      document.body.classList.remove('printing-batch');
+      root.innerHTML = '';
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+  }
+  // ===== BATCH CERT END =====
+
+  // ผู้ดูแลระบบ (Admin) ไม่มีสิทธิ์ลงมติ: ไม่แสดงในรายชื่อยืนยันตัวตนตอนลงมติ (ฝั่งเซิร์ฟเวอร์ปฏิเสธซ้ำอีกชั้น)
+  function isAdminRole(role) {
+    return /ผู้ดูแลระบบ|admin/i.test(String(role || ''));
+  }
+
+  function renderApprovalsView() {
+    const container = document.getElementById('approvalCardsContainer');
+    container.innerHTML = '';
+    pruneCertSelection();
+    document.getElementById('pendingBadge').innerText = appData.approvals.filter(a => a.status === 'รออนุมัติ').length;
+
+    const comSelect = document.getElementById('voteCommitteeId');
+    comSelect.innerHTML = '<option value="">-- เลือกรายชื่อกรรมการ --</option>';
+    appData.committees.filter(c => !isAdminRole(c.role))
+      .forEach(c => comSelect.innerHTML += `<option value="${c.id}">${c.name} (${c.role})</option>`);
+
+    const list = getVisibleApprovals();
+    if (list.length === 0) {
+      container.innerHTML = appData.approvals.length === 0
+        ? '<div class="text-center text-muted py-4">ยังไม่มีรายการขออนุมัติ</div>'
+        : '<div class="text-center text-muted py-4">ไม่พบรายการตามตัวกรองที่เลือก</div>';
+      updateCertToolbar();
+      return;
+    }
+
+    list.forEach(a => {
+      let badgeColor = 'bg-warning text-dark';
+      if (a.status === 'อนุมัติแล้ว') badgeColor = 'bg-success';
+      if (a.status === 'ไม่อนุมัติ') badgeColor = 'bg-danger';
+
+      let auditHtml = '';
+      if (a.auditTrail && a.auditTrail.length > 0) {
+        auditHtml = '<div class="mt-2 pt-2 border-top small"><b>ประวัติการลงมติ (Audit Trail):</b><ul class="mb-0 ps-3 mt-1">';
+        a.auditTrail.forEach(log => {
+          auditHtml += `<li class="mb-1">${log.decision === 'อนุมัติ' ? '✅' : '❌'} <b>${log.committeeName}</b>: ${log.decision} ${getChannelBadgeHtml(log)} <span class="text-muted">(${log.reason}) [${log.timestamp}]</span></li>`;
+        });
+        auditHtml += '</ul></div>';
+      }
+
+      const safeTitle = escapeJsStr(a.title);
+      let actionButtons = a.status === 'รออนุมัติ' ? `
+        <div class="d-flex gap-2 mt-3">
+          <button class="btn btn-success flex-fill fw-bold btn-sm" onclick="openVoteModal('${a.reqId}', 'อนุมัติ', '${safeTitle}', ${a.amount})">✅ อนุมัติ (PIN)</button>
+          <button class="btn btn-outline-danger flex-fill fw-bold btn-sm" onclick="openVoteModal('${a.reqId}', 'ไม่อนุมัติ', '${safeTitle}', ${a.amount})">❌ ไม่อนุมัติ</button>
+        </div>` : '';
+
+      const isPaid = a.paymentStatus === 'Paid';
+      const sumObj = a.summaryId && a.summaryId !== '-' ? (appData.summaries || []).find(s => s.sumId === a.summaryId) : null;
+      const voucherBadge = sumObj && sumObj.voucherStatus === 'Paid (จ่ายแล้ว)'
+        ? ' <span class="badge bg-success">Paid (จ่ายแล้ว)</span>' : '';
+      const paidBadgeHtml = isPaid
+        ? `<div class="mt-1"><span class="badge bg-dark">💰 Paid (จ่ายแล้ว)</span></div><div class="small text-muted">${a.paidAt || ''}</div>` : '';
+      // ปุ่มยืนยันการจ่ายเงิน: เฉพาะรายการที่อนุมัติแล้วและยังไม่ Paid
+      const paidButton = (a.status === 'อนุมัติแล้ว' && !isPaid) ? `
+        <button class="btn btn-primary btn-sm w-100 mt-2 fw-bold" onclick="confirmMarkPaid('${a.reqId}')">
+          💰 ยืนยันจ่ายเงินแล้ว (Paid)
+        </button>` : '';
+
+      let certButton = a.status === 'อนุมัติแล้ว' ? `
+        <button class="btn btn-outline-success btn-sm w-100 mt-2 fw-bold" onclick="openCertificateModal('${a.reqId}')">
+          🖨️ พิมพ์ใบรับรองการอนุมัติ (Approval Certificate)
+        </button>` : '';
+
+      container.innerHTML += `
+        <div id="req-card-${a.reqId}" class="border rounded p-3 mb-3 bg-white shadow-sm">
+          <div class="d-flex justify-content-between align-items-start">
+            <div>
+              ${a.status === 'อนุมัติแล้ว' ? `<div class="form-check mb-1 no-print">
+                <input class="form-check-input" type="checkbox" id="certSel-${a.reqId}" ${certSelected.has(a.reqId) ? 'checked' : ''} onchange="toggleCertSelect('${a.reqId}', this.checked)">
+                <label class="form-check-label small text-success fw-bold" for="certSel-${a.reqId}">เลือกพิมพ์ใบรับรอง</label>
+              </div>` : ''}
+              <span class="fw-bold text-primary">Ref: ${a.reqId}</span>
+              <span class="text-muted small ms-2">วันที่: ${a.reqDate} | ผู้ขอ: ${a.requester}</span>
+              <h6 class="fw-bold mt-1 mb-1">${a.title}</h6>
+              ${a.summaryId !== '-' ? `<div class="small text-secondary">ใบสรุป: <b>${a.summaryId}</b>${voucherBadge}</div>` : ''}
+            </div>
+            <div class="text-end">
+              <div class="h5 fw-bold text-danger mb-1">${formatMoney(a.amount)} บ.</div>
+              <span class="badge ${badgeColor}">${a.status} (${a.curCount}/${a.reqCount})</span>
+              ${paidBadgeHtml}
+            </div>
+          </div>
+          <div class="mt-2">
+            ${a.fileUrl ? `<a href="${a.fileUrl}" target="_blank" class="btn btn-sm btn-outline-dark me-2">📄 เปิดเอกสารหลักฐาน</a>` : ''}
+          </div>
+          ${auditHtml}
+          ${certButton}
+          ${paidButton}
+          ${actionButtons}
+        </div>`;
+    });
+    updateCertToolbar();
+  }
+
+  function confirmMarkPaid(reqId) {
+    const req = appData.approvals.find(a => a.reqId === reqId);
+    if (!req || req.status !== 'อนุมัติแล้ว' || req.paymentStatus === 'Paid') return;
+    const sumNote = req.summaryId && req.summaryId !== '-' ? `\nใบสรุป/Payment Voucher ${req.summaryId} จะถูกเปลี่ยนเป็น Paid (จ่ายแล้ว) ด้วย` : '';
+    if (!confirm(`ยืนยันว่าได้จ่ายเงินตามคำขอ ${reqId}\n"${req.title}" จำนวน ${formatMoney(req.amount)} บาท แล้ว?${sumNote}\n\nเมื่อยืนยันแล้วไม่สามารถกดซ้ำได้`)) return;
+    google.script.run.withSuccessHandler(res => {
+      alert(res.message);
+      if (res.success) loadAllData();
+    }).markApprovalPaid(reqId);
+  }
+
+  let voteModalInstance = null;
+  function openVoteModal(reqId, decision, title, amount) {
+    document.getElementById('voteReqId').value = reqId;
+    document.getElementById('voteDecision').value = decision;
+    document.getElementById('votePin').value = '';
+    document.getElementById('voteReason').value = '';
+    document.getElementById('voteModalTitle').innerText = `ยืนยันมติ "${decision}" (PIN 6 หลัก)`;
+    document.getElementById('voteReqSummary').innerHTML = `<b>Ref:</b> ${reqId}<br><b>เรื่อง:</b> ${title}<br><b>ยอด:</b> ${formatMoney(amount)} บ.`;
+    if (!voteModalInstance) voteModalInstance = new bootstrap.Modal(document.getElementById('voteModal'));
+    voteModalInstance.show();
+  }
+
+  function submitVote() {
+    const reqId = document.getElementById('voteReqId').value, decision = document.getElementById('voteDecision').value;
+    const committeeId = document.getElementById('voteCommitteeId').value, pin = document.getElementById('votePin').value, reason = document.getElementById('voteReason').value;
+    if (!committeeId || !pin || pin.length !== 6) { alert('กรุณาเลือกชื่อและกรอก PIN 6 หลักให้ครบ'); return; }
+    if (decision === 'ไม่อนุมัติ' && !reason.trim()) { alert('กรุณาระบุเหตุผล'); return; }
+
+    const btn = document.getElementById('btnConfirmVote');
+    btn.disabled = true;
+    google.script.run.withSuccessHandler(res => {
+      btn.disabled = false;
+      alert(res.message);
+      if (res.success) { voteModalInstance.hide(); loadAllData(); }
+    }).processCommitteeVote({ reqId, decision, committeeId, pin, reason });
+  }
+
+  let certModalInstance = null;
+  function openCertificateModal(reqId) {
+    const req = appData.approvals.find(a => a.reqId === reqId);
+    if (!req) return;
+
+    document.getElementById('certReqId').innerText = req.reqId;
+    document.getElementById('certReqDate').innerText = req.reqDate;
+    document.getElementById('certRequester').innerText = req.requester;
+    document.getElementById('certAmount').innerText = formatMoney(req.amount);
+    document.getElementById('certTitle').innerText = req.title;
+    document.getElementById('certSummaryId').innerText = req.summaryId || '-';
+    document.getElementById('certProject').innerText = req.projectId ? req.projectId : '-';
+
+    const tbody = document.getElementById('certAuditBody');
+    tbody.innerHTML = '';
+    if (req.auditTrail && req.auditTrail.length > 0) {
+      req.auditTrail.forEach((log, idx) => {
+        const decisionClass = log.decision === 'อนุมัติ' ? 'text-success' : 'text-danger';
+        tbody.innerHTML += `
+          <tr>
+            <td class="text-center">${idx + 1}</td>
+            <td><b>${log.committeeName}</b></td>
+            <td class="text-center">${log.role}</td>
+            <td class="text-center ${decisionClass} fw-bold">${log.decision}</td>
+            <td class="text-center">${getChannelBadgeHtml(log)}</td>
+            <td>${log.reason}</td>
+            <td class="text-center">${log.timestamp}</td>
+          </tr>`;
+      });
+    } else {
+      tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">ยังไม่มีประวัติ</td></tr>';
+    }
+
+    if (!certModalInstance) certModalInstance = new bootstrap.Modal(document.getElementById('certModal'));
+    certModalInstance.show();
+  }
+
+  function renderProjectDropdowns() {
+    const trSel = document.getElementById('trProjectId'), reqSel = document.getElementById('reqProjectId');
+    const trPrev = trSel.value;
+    trSel.innerHTML = '<option value="">-- ไม่ระบุโครงการ --</option>';
+    reqSel.innerHTML = '<option value="">-- ไม่ผูกกับโครงการ --</option>';
+    appData.projects.forEach(p => {
+      const opt = `<option value="${p.id}">${p.id}: ${p.name} (คงเหลือ ${formatMoney(p.remaining)} บ.)</option>`;
+      // แท็บ 1: แสดงยอดบริจาค/รายรับสะสมที่รับเข้าโครงการ; แท็บ 3: คงแสดงยอดคงเหลือไว้ตรวจสอบงบก่อนเบิกจ่าย
+      trSel.innerHTML += `<option value="${p.id}">${p.id}: ${p.name} (ยอดบริจาครวม ${formatMoney(p.totalFunded || 0)} บ.)</option>`;
+      reqSel.innerHTML += opt;
+    });
+    trSel.value = trPrev;
+  }
+
+  function handleSaveProject(e) {
+    e.preventDefault();
+    const btn = document.getElementById('btnSavePrj');
+    btn.disabled = true;
+    google.script.run.withSuccessHandler(res => {
+      btn.disabled = false;
+      alert(res.message);
+      document.getElementById('projectForm').reset();
+      loadAllData();
+    }).saveNewProject({
+      name: document.getElementById('prjName').value,
+      budget: document.getElementById('prjBudget').value,
+      remark: document.getElementById('prjRemark').value
+    });
+  }
+
+  function renderBudgetProjectsView() {
+    const container = document.getElementById('budgetProjectsContainer');
+    container.innerHTML = '';
+    if (appData.projects.length === 0) { container.innerHTML = '<div class="text-center text-muted py-4">ยังไม่มีโครงการ</div>'; return; }
+
+    appData.projects.forEach(p => {
+      const percent = p.budget > 0 ? Math.min(100, Math.round((p.totalPaid / p.budget) * 100)) : 0;
+      const isOver = p.totalPaid > p.budget;
+      let historyHtml = '<div class="small text-muted mt-2">ยังไม่มีประวัติการเบิกจ่าย</div>';
+      if (p.history && p.history.length > 0) {
+        historyHtml = `
+          <table class="table table-sm table-bordered small mt-2 mb-0">
+            <thead class="table-light"><tr><th>วันที่</th><th>เลขที่</th><th>รายละเอียด</th><th class="text-end">จำนวนเงิน</th></tr></thead>
+            <tbody>
+              ${p.history.map(h => `<tr><td>${h.date}</td><td>${h.id}</td><td>${h.desc}</td><td class="text-end fw-bold">${formatMoney(h.amount)}</td></tr>`).join('')}
+            </tbody>
+          </table>`;
+      }
+      // ประวัติการขยายวงเงิน: ครั้งที่ | วันที่ | จำนวนเงิน | หมายเหตุ
+      let expansionHtml = '<div class="small text-muted mt-2">ยังไม่มีการขยายวงเงิน</div>';
+      if (p.expansions && p.expansions.length > 0) {
+        expansionHtml = `
+          <table class="table table-sm table-bordered small mt-2 mb-0">
+            <thead class="table-light"><tr><th class="text-center">ครั้งที่</th><th>วันที่</th><th class="text-end">จำนวนเงิน</th><th>หมายเหตุ</th></tr></thead>
+            <tbody>
+              ${p.expansions.map(x => `<tr><td class="text-center fw-bold">${x.seq}</td><td>${x.date}</td><td class="text-end fw-bold">${formatMoney(x.amount)}</td><td>${escHtml(x.remark || '-')}</td></tr>`).join('')}
+            </tbody>
+          </table>`;
+      }
+      container.innerHTML += `
+        <div class="border rounded p-3 mb-3 bg-white">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div><span class="badge bg-primary">${p.id}</span> <span class="fw-bold ms-1">${p.name}</span></div>
+            <div>
+              ${isOver ? '<span class="badge bg-danger me-1">⚠️ เกินงบประมาณ!</span>' : ''}
+              <button type="button" class="btn btn-sm btn-outline-primary py-0 fw-bold" data-id="${p.id}" onclick="openExpandModal(this.dataset.id)">➕ ขยายวงเงิน</button>
+            </div>
+          </div>
+          <div class="row g-2 small mb-2">
+            <div class="col-4"><b>${(p.totalFunded > 0 || p.totalExpanded > 0) ? 'วงเงินรวม' : 'งบตั้งต้น'}:</b> ${formatMoney(p.budget)} บ.${(p.totalFunded > 0 || p.totalExpanded > 0) ? `<div class="text-muted">(ตั้งต้น ${formatMoney(p.baseBudget)} + ขยายวงเงิน ${formatMoney(p.totalExpanded || 0)} + รับเพิ่ม ${formatMoney(p.totalFunded || 0)})</div>` : ''}</div>
+            <div class="col-4 text-danger"><b>จ่ายสะสม:</b> ${formatMoney(p.totalPaid)} บ.</div>
+            <div class="col-4 ${p.remaining < 0 ? 'text-danger fw-bold' : 'text-success'}"><b>คงเหลือ:</b> ${formatMoney(p.remaining)} บ.</div>
+          </div>
+          <div class="progress mb-2" style="height: 10px;"><div class="progress-bar ${isOver ? 'bg-danger' : 'bg-success'}" style="width: ${percent}%"></div></div>
+          <div class="small fw-bold mt-2">ประวัติการขยายวงเงิน</div>
+          ${expansionHtml}
+          <div class="small fw-bold mt-3">ประวัติการเบิกจ่าย</div>
+          ${historyHtml}
+        </div>`;
+    });
+  }
+
+  // ===== ขยายวงเงินโครงการ (ครั้งที่ 1, 2, 3, ...) =====
+  let expandModalInstance = null;
+  function openExpandModal(projectId) {
+    const p = appData.projects.find(x => x.id === projectId);
+    if (!p) return;
+    document.getElementById('expandProjectId').value = projectId;
+    document.getElementById('expandProjectInfo').innerHTML =
+      `<b>${p.id}</b>: ${escHtml(p.name)}<br><span class="text-muted">วงเงินรวมปัจจุบัน ${formatMoney(p.budget)} บ. | ขยายแล้ว ${(p.expansions || []).length} ครั้ง | ครั้งถัดไป = ครั้งที่ ${((p.expansions || []).reduce((m, x) => Math.max(m, x.seq), 0)) + 1}</span>`;
+    document.getElementById('expandAmount').value = '';
+    document.getElementById('expandRemark').value = '';
+    if (!expandModalInstance) expandModalInstance = new bootstrap.Modal(document.getElementById('expandModal'));
+    expandModalInstance.show();
+  }
+
+  function saveProjectExpansion() {
+    const amount = parseAmountText(document.getElementById('expandAmount').value);
+    if (!(amount > 0)) { alert('กรุณากรอกจำนวนเงินที่ขยายเพิ่มให้มากกว่า 0'); return; }
+    const btn = document.getElementById('btnSaveExpand');
+    btn.disabled = true;
+    google.script.run.withSuccessHandler(res => {
+      btn.disabled = false;
+      alert(res.message);
+      if (res.success) { expandModalInstance.hide(); loadAllData(); }
+    }).addProjectExpansion({
+      projectId: document.getElementById('expandProjectId').value,
+      amount: amount,
+      remark: document.getElementById('expandRemark').value
+    });
+  }
+</script>
 </body>
 </html>
