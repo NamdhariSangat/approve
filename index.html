@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>ระบบการเงินและการอนุมัติเบิกจ่าย - สมาคมนามธารีสังคัตแห่งประเทศไทย</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background-color: #f8fafc; }
+    iframe { width: 100%; height: 100%; border: none; display: block; }
+  </style>
+</head>
+<body>
+  <iframe id="gas-frame" allow="clipboard-read; clipboard-write"></iframe>
+  <script>
+    const GAS_EXEC_URL = 'https://script.google.com/macros/s/AKfycbzgIowI_ispd6ZIPtL1uH8Qn_vL1WOyL-XcNSOW5J1-0f85yaopFjKjeZRlan4feF25/exec';
+    const queryString = window.location.search || '';
+    document.getElementById('gas-frame').src = GAS_EXEC_URL + queryString;
+  </script>
+</body>
+</html>
