@@ -733,13 +733,21 @@
   function onCategoryChange() { updateAccountOptions(); }
 
   // รายการ "รหัสและหมวดบัญชี" ที่สัมพันธ์กับหมวดหมู่ที่เลือก (จากชีต Account_Codes)
+  // ตัวเลือก "รหัสและหมวดบัญชี": ผังบัญชีชุดใหม่กรองตามประเภทรายการของฟอร์ม (รายรับ/รายจ่าย);
+  // ชีตเก่าที่ยังไม่อัปเดต (ไม่มีประเภทรายการ) กรองตามหมวดหมู่เหมือนเดิม
   function updateAccountOptions(keepValue) {
     const sel = document.getElementById('trAccountCode');
+    const txType = document.getElementById('trType').value;
     const cat = document.getElementById('trCategory').value;
     const prev = keepValue !== undefined ? keepValue : sel.value;
-    const list = (appData.accountCodes || []).filter(a => a.category === cat);
+    const esc = x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const list = (appData.accountCodes || []).filter(a => a.entryType ? a.entryType === txType : a.category === cat);
     sel.innerHTML = '<option value="">' + (list.length ? '-- ไม่ระบุ --' : '-- ไม่มีรหัสบัญชีสำหรับหมวดนี้ --') + '</option>'
-      + list.map(a => { const v = `${a.code} ${a.name}`; return `<option value="${v}">${v}</option>`; }).join('');
+      + list.map(a => {
+        const v = `${a.code} ${a.name}`; // ค่าที่บันทึกลงชีต: รหัส + ชื่อบัญชี
+        const label = a.description && a.description !== a.name ? `${v} — ${a.description}` : v;
+        return `<option value="${esc(v)}">${esc(label)}</option>`;
+      }).join('');
     if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
   }
 
