@@ -11,7 +11,7 @@
   </style>
 </head>
 <body>
-  <iframe id="gas-frame" allow="clipboard-read; clipboard-write"></iframe>
+  <iframe id="gas-frame" sandbox="allow-scripts allow-forms allow-popups allow-modals" allow="clipboard-read; clipboard-write"></iframe>
   <script>
     const GAS_EXEC_URL = 'https://script.google.com/macros/s/AKfycbzgIowI_ispd6ZIPtL1uH8Qn_vL1WOyL-XcNSOW5J1-0f85yaopFjKjeZRlan4feF25/exec';
     const queryString = window.location.search || '';
