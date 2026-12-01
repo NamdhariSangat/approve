@@ -38,6 +38,13 @@
       .cert-page table, .cert-page tr, .cert-page .cert-sign { break-inside: avoid; page-break-inside: avoid; }
       .cert-page thead { display: table-header-group; }
     }
+    /* Searchable combobox (รหัสและหมวดบัญชี) */
+    .combo-box { position: relative; }
+    .combo-box .combo-clear { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; font-size: 1.25rem; line-height: 1; color: #6b7280; display: none; padding: 0 4px; }
+    .combo-box .combo-list { position: absolute; left: 0; right: 0; top: 100%; z-index: 1055; max-height: 260px; overflow-y: auto; background: #fff; border: 1px solid #ced4da; border-radius: 6px; box-shadow: 0 6px 16px rgba(0,0,0,.15); display: none; }
+    .combo-item { padding: 6px 10px; cursor: pointer; font-size: .88rem; border-bottom: 1px solid #f3f4f6; }
+    .combo-item:hover, .combo-item.active { background: #e0e7ff; }
+    .combo-empty { padding: 8px 10px; color: #6b7280; font-size: .85rem; }
   </style>
 </head>
 <body>
@@ -135,27 +142,35 @@
                 </div>
               </div>
               <div class="mb-3">
-                <label class="form-label fw-bold">หมวดหมู่ *</label>
-                <select class="form-select" id="trCategory" onchange="onCategoryChange()" required>
-                  <option value="ค่าใช้จ่ายสำนักงาน">ค่าใช้จ่ายสำนักงาน</option>
-                  <option value="ค่าจัดกิจกรรมสมาคม">ค่าจัดกิจกรรมสมาคม</option>
-                  <option value="รายจ่ายโครงการ">รายจ่ายโครงการ</option>
-                  <option value="อื่นๆ">อื่นๆ</option>
-                </select>
+                <label class="form-label fw-bold">ฝ่าย (คณะอนุกรรมการ) *</label>
+                <select class="form-select" id="trCategory" onchange="onCategoryChange()" required></select>
+                <div class="form-text" id="trDeptInfo"></div>
               </div>
               <div class="mb-3">
                 <label class="form-label fw-bold">โครงการ</label>
-                <select class="form-select" id="trProjectId" onchange="checkEntryBudgetWarning()">
+                <select class="form-select" id="trProjectId" onchange="onTrProjectChange()">
                   <option value="">-- ไม่ระบุโครงการ --</option>
                 </select>
                 <div class="form-text" id="trProjectHint"></div>
+                <div class="form-text" id="trProjectInfo"></div>
                 <div id="entryBudgetAlert" class="alert alert-danger mt-2 mb-0 py-2 small fw-bold" style="display:none;"></div>
               </div>
-              <div class="mb-3">
-                <label class="form-label fw-bold">รหัสและหมวดบัญชี</label>
-                <select class="form-select" id="trAccountCode">
-                  <option value="">-- ไม่ระบุ --</option>
-                </select>
+              <div class="row g-2 mb-3" id="trAccountRow">
+                <div class="col-6">
+                  <label class="form-label fw-bold">รหัสและหมวดบัญชี</label>
+                  <div class="combo-box">
+                    <input type="text" class="form-control pe-4" id="trAccountCodeSearch" autocomplete="off" placeholder="พิมพ์รหัสหรือชื่อบัญชี..." onfocus="comboOpen('trAccountCode')" oninput="comboFilter('trAccountCode')" onkeydown="comboKey(event, 'trAccountCode')" onblur="comboBlur('trAccountCode')">
+                    <button type="button" class="combo-clear" id="trAccountCodeClear" aria-label="ล้างค่า" onmousedown="event.preventDefault()" onclick="comboClear('trAccountCode')">×</button>
+                    <div class="combo-list" id="trAccountCodeList"></div>
+                  </div>
+                  <select class="d-none" id="trAccountCode"><option value="">-- ไม่ระบุ --</option></select>
+                </div>
+                <div class="col-6">
+                  <label class="form-label fw-bold">บัญชีธนาคาร</label>
+                  <select class="form-select" id="trBankAccount" disabled>
+                    <option value="">-- ไม่ระบุ (เงินสด) --</option>
+                  </select>
+                </div>
               </div>
               <div class="mb-3">
                 <label class="form-label fw-bold">Contact (ผู้รับ / ผู้จ่าย)</label>
@@ -234,6 +249,7 @@
                     <th>เลขที่</th>
                     <th>วันที่</th>
                     <th>ประเภท</th>
+                    <th>ฝ่าย</th>
                     <th>รายละเอียด</th>
                     <th class="text-end">จำนวนเงิน</th>
                     <th>ไฟล์แนบ</th>
@@ -278,6 +294,12 @@
             <select class="form-select" id="sumEndId"></select>
           </div>
           <div class="col-md-3">
+            <label class="form-label fw-bold">ฝ่าย</label>
+            <select class="form-select" id="sumDeptId">
+              <option value="">-- ทุกฝ่าย --</option>
+            </select>
+          </div>
+          <div class="col-md-3">
             <div class="form-check mb-2">
               <input class="form-check-input" type="checkbox" id="sumOnlyUnlocked" checked>
               <label class="form-check-label small fw-bold text-danger" for="sumOnlyUnlocked">เฉพาะรายการที่ยังไม่ทำใบสรุป</label>
@@ -292,6 +314,7 @@
           <h4 class="fw-bold mb-1" id="printAssocName">สมาคมนามธารีสังคัตแห่งประเทศไทย</h4>
           <h5 class="fw-bold text-secondary">ใบสรุปยอดรายจ่าย (เอกสารประกอบใบสำคัญจ่าย)</h5>
           <p class="mb-0 small" id="printCriteriaText">เงื่อนไข: -</p>
+          <p class="mb-0 small fw-bold" id="printDeptText">ฝ่าย: ทุกฝ่าย</p>
           <p class="mb-0 small text-muted" id="printSumIdBadge"></p>
         </div>
         <div class="row g-2 mb-4 text-center">
@@ -302,9 +325,9 @@
         <div class="table-responsive mb-3">
           <table class="table table-bordered table-sm align-middle small">
             <thead class="table-light text-center">
-              <tr><th>ลำดับ</th><th>วันที่</th><th>เลขที่</th><th>ช่องทาง</th><th>รายละเอียด</th><th class="text-end">จำนวนเงิน (รายจ่าย)</th><th>หมายเหตุ</th></tr>
+              <tr><th>ลำดับ</th><th>วันที่</th><th>เลขที่</th><th>ช่องทาง</th><th>ฝ่าย</th><th>รายละเอียด</th><th class="text-end">จำนวนเงิน (รายจ่าย)</th><th>หมายเหตุ</th></tr>
             </thead>
-            <tbody id="sumPreviewBody"><tr><td colspan="7" class="text-center text-muted py-3">กรุณากดคำนวณใบสรุปด้านบน</td></tr></tbody>
+            <tbody id="sumPreviewBody"><tr><td colspan="8" class="text-center text-muted py-3">กรุณากดคำนวณใบสรุปด้านบน</td></tr></tbody>
           </table>
         </div>
 
@@ -351,7 +374,7 @@
         <div class="col-lg-5">
           <div class="card p-4">
             <h5 class="fw-bold text-dark mb-2">📤 3.1 ยื่นขออนุมัติเบิกเงิน</h5>
-            <p class="small text-muted mb-3">วงเงิน: ≤5k(1คน) | 5k-30k(2คน) | 30k-100k(3คน) | >100k(4คน)</p>
+            <p class="small text-muted mb-3" id="reqRuleNote">เกณฑ์อนุมัติตามฝ่าย: ฝ่ายที่มีอนุกรรมการ 3 คน เห็นชอบ ≥ 2 คน | ฝ่ายสวัสดิการและช่วยเหลือสังคม (2 คน) ต้องเห็นชอบทั้ง 2 คน</p>
             <form id="approvalForm" onsubmit="handleSubmitApproval(event)">
               <div class="mb-3">
                 <label class="form-label fw-bold">ชื่อผู้ขอเบิก *</label>
@@ -362,6 +385,20 @@
                 <input type="text" class="form-control" id="reqTitle" required>
               </div>
               <div class="mb-3">
+                <label class="form-label fw-bold">ฝ่ายที่ขอเบิก *</label>
+                <select class="form-select" id="reqDeptId" onchange="onReqDeptChange()" required></select>
+                <div class="form-text" id="reqDeptInfo"></div>
+              </div>
+              <div class="mb-3">
+                <label class="form-label fw-bold">รหัสและหมวดบัญชี</label>
+                <div class="combo-box">
+                  <input type="text" class="form-control pe-4" id="reqAccountCodeSearch" autocomplete="off" placeholder="พิมพ์รหัสหรือชื่อบัญชี..." onfocus="comboOpen('reqAccountCode')" oninput="comboFilter('reqAccountCode')" onkeydown="comboKey(event, 'reqAccountCode')" onblur="comboBlur('reqAccountCode')">
+                  <button type="button" class="combo-clear" id="reqAccountCodeClear" aria-label="ล้างค่า" onmousedown="event.preventDefault()" onclick="comboClear('reqAccountCode')">×</button>
+                  <div class="combo-list" id="reqAccountCodeList"></div>
+                </div>
+                <select class="d-none" id="reqAccountCode"><option value="">-- ไม่ระบุ --</option></select>
+              </div>
+              <div class="mb-3">
                 <label class="form-label fw-bold">อ้างอิงใบสรุป (Payment Voucher)</label>
                 <select class="form-select" id="reqSummaryId" onchange="autoFillFromSummary()">
                   <option value="">-- ไม่ได้อ้างอิง --</option>
@@ -370,11 +407,11 @@
               <div class="mb-3">
                 <label class="form-label fw-bold">จำนวนเงิน (บาท) *</label>
                 <input type="number" step="0.01" min="0.01" class="form-control form-control-lg fw-bold text-end" id="reqAmount" oninput="checkApprovalMatrixAndBudget()" required>
-                <div class="form-text text-primary fw-bold" id="reqMatrixHint">กรรมการต้องอนุมัติ: - ท่าน</div>
+                <div class="form-text text-primary fw-bold" id="reqMatrixHint">เลือกฝ่ายเพื่อดูเกณฑ์อนุมัติ</div>
               </div>
               <div class="p-3 bg-light rounded border mb-3">
                 <label class="form-label fw-bold small">ผูกกับโครงการ (ถ้ามี)</label>
-                <select class="form-select form-select-sm mb-2" id="reqProjectId" onchange="checkApprovalMatrixAndBudget()">
+                <select class="form-select form-select-sm mb-2" id="reqProjectId" onchange="onReqProjectChange()">
                   <option value="">-- ไม่ผูกโครงการ --</option>
                 </select>
                 <div id="reqBudgetAlert" class="alert alert-danger mt-2 mb-0 py-2 small fw-bold" style="display:none;"></div>
@@ -438,6 +475,10 @@
             <h5 class="fw-bold text-primary mb-3">➕ ตั้งงบประมาณโครงการ</h5>
             <form id="projectForm" onsubmit="handleSaveProject(event)">
               <div class="mb-3">
+                <label class="form-label fw-bold">ฝ่ายที่โครงการสังกัด *</label>
+                <select class="form-select" id="prjDeptId" required></select>
+              </div>
+              <div class="mb-3">
                 <label class="form-label fw-bold">ชื่อโครงการ *</label>
                 <input type="text" class="form-control" id="prjName" required>
               </div>
@@ -454,6 +495,10 @@
           </div>
         </div>
         <div class="col-lg-8">
+          <div class="card p-4 mb-4">
+            <h5 class="fw-bold mb-3">🏛️ ติดตามงบประมาณแยกตามฝ่าย (คณะอนุกรรมการ 9 ฝ่าย)</h5>
+            <div id="deptBudgetContainer"></div>
+          </div>
           <div class="card p-4">
             <h5 class="fw-bold mb-3">📈 ติดตามรายจ่ายย้อนหลังเทียบ Budget</h5>
             <div id="budgetProjectsContainer"></div>
@@ -590,7 +635,7 @@
   const INITIAL_REQ_ID = (__qs.get('reqId') || __qs.get('id') || '').trim();
   const INITIAL_FILTER = String(__qs.get('filter') || __qs.get('status') || '').trim().toLowerCase().replace(/[^a-zก-๙]/g, '');
   let pendingFocusReqId = INITIAL_REQ_ID;
-  let appData = { settings: {}, committees: [], transactions: [], projects: [], approvals: [], summaries: [] };
+  let appData = { settings: {}, departments: [], committees: [], transactions: [], projects: [], approvals: [], summaries: [] };
   let currentPreviewSummary = { selectedIds: [], criteriaText: '', openingBal: 0, totalInc: 0, totalExp: 0, closingBal: 0 };
 
   function activateInitialTab() {
@@ -670,25 +715,83 @@
     document.getElementById('certAssocName').innerText = assocName;
 
     renderTransactionsTable();
+    renderDeptSelectors();
     renderProjectDropdowns();
     renderEntryHelpers();
     renderSummarySelectors();
     renderApprovalsView();
+    renderDeptBudgetView();
     renderBudgetProjectsView();
   }
 
-  const ENTRY_CATEGORIES = {
-    'รายรับ': ['เงินบริจาค', 'ค่าบำรุงสมาชิก', 'รายรับจากกิจกรรม', 'รายรับอื่นๆ'],
-    'รายจ่าย': ['ค่าใช้จ่ายสำนักงาน', 'ค่าจัดกิจกรรมสมาคม', 'รายจ่ายโครงการ', 'อื่นๆ']
-  };
+  // ===== ฝ่าย (คณะอนุกรรมการ 9 ฝ่าย) — แทน "หมวดหมู่" =====
+  function getDepartments() { return (appData && appData.departments) || []; }
+  function deptById(id) { return getDepartments().find(d => d.id === String(id || '').trim()) || null; }
+  function deptByName(name) { return getDepartments().find(d => d.name === String(name || '').trim()) || null; }
+
+  // เติมตัวเลือกฝ่าย (value = ชื่อฝ่าย หรือรหัสฝ่าย) และคงค่าที่เลือกไว้เมื่อยังมีอยู่
+  function fillDeptSelect(sel, valueKey, placeholder) {
+    if (!sel) return;
+    const prev = sel.value;
+    const opts = getDepartments().map(d => `<option value="${escHtml(valueKey === 'id' ? d.id : d.name)}">${escHtml(d.name)}</option>`);
+    sel.innerHTML = '<option value="">' + escHtml(placeholder || '-- เลือกฝ่าย --') + '</option>' + opts.join('');
+    if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+  }
+
+  // ฝ่ายของรายการรับ-จ่าย: ชื่อฝ่ายที่บันทึกในหมวด หรือฝ่ายของโครงการที่ผูก; รายการเก่า (หมวดเดิม) = null
+  function txDept(t) {
+    const byName = deptByName(t && t.category);
+    if (byName) return byName;
+    const p = (appData.projects || []).find(x => x.id === (t && t.projectId));
+    return p && p.deptId ? deptById(p.deptId) : null;
+  }
+
+  // ข้อความฝ่ายสำหรับแสดง/พิมพ์: ชื่อฝ่าย (รหัส) หรือชื่อหมวดเดิม หรือ -
+  function txDeptText(t) {
+    const d = txDept(t);
+    if (d) return d.name + ' (' + d.id + ')';
+    return String((t && t.category) || '').trim() || '-';
+  }
+
+  function renderDeptSelectors() {
+    fillDeptSelect(document.getElementById('sumDeptId'), 'id', '-- ทุกฝ่าย --');
+    fillDeptSelect(document.getElementById('trCategory'), 'name');
+    fillDeptSelect(document.getElementById('reqDeptId'), 'id');
+    fillDeptSelect(document.getElementById('prjDeptId'), 'id');
+    updateTrDeptInfo();
+    updateReqDeptInfo();
+  }
+
+  // ข้อความสรุปงบประมาณของฝ่าย (แท็บ 1 / แท็บ 3)
+  function deptBudgetSummaryHtml(d) {
+    if (!d) return '';
+    const budgetPart = d.budgetType === 'FIXED'
+      ? `งบฝ่าย ${formatMoney(d.budget)} บ. | จ่ายแล้ว ${formatMoney(d.totalPaid)} บ. | <b class="${d.remaining < 0 ? 'text-danger' : 'text-success'}">คงเหลือ ${formatMoney(d.remaining)} บ.</b>`
+      : `งบฝ่าย: <b>${escHtml(d.budgetText)}</b> | จ่ายแล้วสะสม ${formatMoney(d.totalPaid)} บ.`;
+    return budgetPart;
+  }
+
+  function updateTrProjectInfo() {
+    const el = document.getElementById('trProjectInfo');
+    if (!el) return;
+    const prj = (appData.projects || []).find(p => p.id === document.getElementById('trProjectId').value);
+    el.innerHTML = prj
+      ? `โครงการ ${escHtml(prj.name)}: วงเงิน ${formatMoney(prj.budget)} บ. | <b class="${prj.remaining < 0 ? 'text-danger' : 'text-success'}">งบคงเหลือ ${formatMoney(prj.remaining)} บ.</b>` + (prj.deptName ? ` | ${escHtml(prj.deptName)}` : '')
+      : '';
+  }
+
+  function onTrProjectChange() { updateTrProjectInfo(); checkEntryBudgetWarning(); }
+
+  function updateTrDeptInfo() {
+    const el = document.getElementById('trDeptInfo');
+    if (!el) return;
+    const d = deptByName(document.getElementById('trCategory').value);
+    el.innerHTML = d ? deptBudgetSummaryHtml(d) : '';
+  }
 
   function toggleEntryFields() {
     const txType = document.getElementById('trType').value;
-    const catSel = document.getElementById('trCategory');
-    const prevCat = catSel.value;
-    const cats = ENTRY_CATEGORIES[txType] || ENTRY_CATEGORIES['รายจ่าย'];
-    catSel.innerHTML = cats.map(c => `<option value="${c}">${c}</option>`).join('');
-    if (cats.indexOf(prevCat) !== -1) catSel.value = prevCat;
+    fillDeptSelect(document.getElementById('trCategory'), 'name'); // ฝ่ายเหมือนกันทั้งรายรับ/รายจ่าย (คงค่าที่เลือกไว้)
 
     document.getElementById('trDesc').placeholder =
       txType === 'รายรับ' ? 'รายละเอียดรายรับ / ผู้บริจาค' : 'รายละเอียดค่าใช้จ่าย / ผู้รับเงิน';
@@ -699,6 +802,7 @@
       ? 'รายรับที่ระบุโครงการ จะบวกเพิ่มเข้าวงเงินของโครงการนั้นอัตโนมัติ'
       : 'รายจ่ายที่ระบุโครงการ จะหักจากวงเงินของโครงการนั้น';
     updateAccountOptions();
+    updateTrDeptInfo();
     checkEntryBudgetWarning();
   }
 
@@ -730,19 +834,18 @@
   }
 
   // ===== แท็บ 1: ช่องทาง Bank / รหัสบัญชี / จำนวนเงิน-ภาษี / จดจำค่า / แก้ไข-ลบ =====
-  function onCategoryChange() { updateAccountOptions(); }
+  function onCategoryChange() { updateAccountOptions(); renderProjectDropdowns(); updateTrDeptInfo(); updateTrProjectInfo(); checkEntryBudgetWarning(); }
 
   // รายการ "รหัสและหมวดบัญชี" ที่สัมพันธ์กับหมวดหมู่ที่เลือก (จากชีต Account_Codes)
   // ตัวเลือก "รหัสและหมวดบัญชี": ผังบัญชีชุดใหม่กรองตามประเภทรายการของฟอร์ม (รายรับ/รายจ่าย);
   // ชีตเก่าที่ยังไม่อัปเดต (ไม่มีประเภทรายการ) กรองตามหมวดหมู่เหมือนเดิม
-  function updateAccountOptions(keepValue) {
-    const sel = document.getElementById('trAccountCode');
-    const txType = document.getElementById('trType').value;
-    const cat = document.getElementById('trCategory').value;
-    const prev = keepValue !== undefined ? keepValue : sel.value;
+  // ตัวเลือก "รหัสและหมวดบัญชี": เฉพาะรหัสประเภท "รายรับ" หรือ "รายจ่าย" ตามประเภทรายการ (ไม่มีรหัสเงินสด/ธนาคารปน)
+  // ชีตเก่าที่ยังไม่อัปเดต (ไม่มีประเภทรายการ) แสดงทุกรหัส
+  function fillAccountSelect(sel, txType, prev) {
+    if (!sel) return;
     const esc = x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    const list = (appData.accountCodes || []).filter(a => a.entryType ? a.entryType === txType : a.category === cat);
-    sel.innerHTML = '<option value="">' + (list.length ? '-- ไม่ระบุ --' : '-- ไม่มีรหัสบัญชีสำหรับหมวดนี้ --') + '</option>'
+    const list = (appData.accountCodes || []).filter(a => a.entryType ? a.entryType === txType : true);
+    sel.innerHTML = '<option value="">' + (list.length ? '-- ไม่ระบุ --' : '-- ไม่มีรหัสบัญชีสำหรับรายการประเภทนี้ --') + '</option>'
       + list.map(a => {
         const v = `${a.code} ${a.name}`; // ค่าที่บันทึกลงชีต: รหัส + ชื่อบัญชี
         const label = a.description && a.description !== a.name ? `${v} — ${a.description}` : v;
@@ -751,7 +854,94 @@
     if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
   }
 
+  function updateAccountOptions(keepValue) {
+    const sel = document.getElementById('trAccountCode');
+    const prev = keepValue !== undefined ? keepValue : sel.value;
+    fillAccountSelect(sel, document.getElementById('trType').value, prev);
+    comboSync('trAccountCode');
+  }
+
+  // แท็บ 3: คำขอเบิกเป็นรายจ่าย -> รหัสประเภท "รายจ่าย"
+  function updateReqAccountOptions() {
+    const sel = document.getElementById('reqAccountCode');
+    if (!sel) return;
+    fillAccountSelect(sel, 'รายจ่าย', sel.value);
+    comboSync('reqAccountCode');
+  }
+
+  // ===== Searchable combobox: <select id="X"> (ซ่อน เก็บค่าจริง) + ช่องพิมพ์ค้นหา X+"Search" + รายการ X+"List" + ปุ่มล้าง X+"Clear" =====
+  function comboParts(id) {
+    return { sel: document.getElementById(id), input: document.getElementById(id + 'Search'), list: document.getElementById(id + 'List'), clear: document.getElementById(id + 'Clear') };
+  }
+  function comboLabel(sel) {
+    if (!sel || !sel.options) return '';
+    const o = Array.from(sel.options).find(x => x.value === sel.value);
+    return o && o.value ? (o.textContent || o.text || o.value) : '';
+  }
+  // แสดงค่าที่เลือกอยู่ในช่องพิมพ์ (ใช้หลังโหลดข้อมูล / แก้ไขรายการ / ล้างฟอร์ม)
+  function comboSync(id) {
+    const c = comboParts(id);
+    if (!c.sel || !c.input) return;
+    c.input.value = comboLabel(c.sel);
+    if (c.clear) c.clear.style.display = c.sel.value ? 'block' : 'none';
+  }
+  function comboRender(id, query) {
+    const c = comboParts(id);
+    if (!c.sel || !c.list) return;
+    const q = String(query || '').trim().toLowerCase();
+    const esc = x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const items = Array.from(c.sel.options).filter(o => o.value && (!q || (o.textContent || o.text || o.value).toLowerCase().indexOf(q) !== -1));
+    c.list.innerHTML = items.length
+      ? items.map(o => `<div class="combo-item" data-value="${esc(o.value)}" onmousedown="comboPick('${id}', this.dataset.value)">${esc(o.textContent || o.text || o.value)}</div>`).join('')
+      : '<div class="combo-empty">ไม่พบรายการที่ตรงกับคำค้น</div>';
+    c.list.style.display = 'block';
+  }
+  function comboOpen(id) { comboRender(id, ''); }
+  function comboFilter(id) { const c = comboParts(id); if (c.input) comboRender(id, c.input.value); }
+  function comboClose(id) { const c = comboParts(id); if (c.list) c.list.style.display = 'none'; }
+  function comboPick(id, value) {
+    const c = comboParts(id);
+    if (!c.sel) return;
+    c.sel.value = value;
+    comboSync(id);
+    comboClose(id);
+  }
+  function comboClear(id) { comboPick(id, ''); }
+  // ออกจากช่อง: ปิดรายการและคืนข้อความเป็นค่าที่เลือกจริง (พิมพ์ค้างไม่ได้เลือก = ไม่เปลี่ยนค่า)
+  function comboBlur(id) { setTimeout(() => { comboClose(id); comboSync(id); }, 150); }
+  function comboKey(e, id) {
+    if (e.key === 'Escape') { comboClose(id); return; }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const c = comboParts(id);
+      const first = c.list && c.list.querySelector ? c.list.querySelector('.combo-item') : null;
+      if (first) comboPick(id, first.dataset.value);
+    }
+  }
+
+  // ===== บัญชีธนาคาร (จากผังบัญชีประเภท Bank — 9 บัญชี): เลือกได้เมื่อช่องทางเป็นเงินโอน/Bank; เงินสด = ล้างและปิด =====
+  function updateBankAccountOptions(keepValue) {
+    const sel = document.getElementById('trBankAccount');
+    const methodEl = document.getElementById('trMethod');
+    if (!sel || !methodEl) return;
+    const esc = x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const isCash = methodEl.value === 'เงินสด';
+    const prev = keepValue !== undefined ? keepValue : sel.value;
+    if (isCash) {
+      sel.innerHTML = '<option value="">-- ไม่ระบุ (เงินสด) --</option>';
+      sel.value = '';
+      sel.disabled = true;
+      return;
+    }
+    const banks = (appData.accountCodes || []).filter(a => a.entryType === 'Bank');
+    sel.innerHTML = '<option value="">-- ไม่ระบุบัญชีธนาคาร --</option>'
+      + banks.map(a => { const v = `${a.code} - ${a.name}`; return `<option value="${esc(v)}">${esc(v)}</option>`; }).join('');
+    sel.disabled = false;
+    if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+  }
+
   function toggleBankFields() {
+    updateBankAccountOptions();
     const isBank = document.getElementById('trMethod').value === 'Bank';
     document.getElementById('entryBankSection').style.display = isBank ? 'flex' : 'none';
     if (!isBank) {
@@ -817,6 +1007,8 @@
       .sort((a, b) => a.localeCompare(b, 'th'));
     document.getElementById('trContactList').innerHTML = names.map(n => `<option value="${n.replace(/"/g, '&quot;')}"></option>`).join('');
     updateAccountOptions();
+    updateBankAccountOptions();
+    updateReqAccountOptions();
   }
 
   // จดจำค่าล่าสุดที่บันทึกสำเร็จ: วันที่, ประเภท, ช่องทาง(+Bank/หมายเลข), หมวดหมู่, ผู้บันทึก
@@ -830,6 +1022,7 @@
       method: document.getElementById('trMethod').value,
       bankName: document.getElementById('trBankName').value,
       bankNo: document.getElementById('trBankNo').value,
+      bankAccount: document.getElementById('trBankAccount') ? document.getElementById('trBankAccount').value : '',
       category: document.getElementById('trCategory').value,
       recorder: document.getElementById('trRecorder').value
     };
@@ -842,10 +1035,13 @@
     document.getElementById('trType').value = r.type;
     toggleEntryFields();
     document.getElementById('trCategory').value = r.category;
+    renderProjectDropdowns();
+    updateTrDeptInfo();
     document.getElementById('trMethod').value = r.method;
     toggleBankFields();
     document.getElementById('trBankName').value = r.bankName;
     document.getElementById('trBankNo').value = r.bankNo;
+    updateBankAccountOptions(r.bankAccount || '');
     document.getElementById('trRecorder').value = r.recorder;
     updateAccountOptions('');
   }
@@ -893,9 +1089,15 @@
     toggleBankFields();
     document.getElementById('trBankName').value = t.bankName || '';
     document.getElementById('trBankNo').value = t.bankNo || '';
+    renderProjectDropdowns(t.projectId || '');
     document.getElementById('trProjectId').value = t.projectId || '';
+    updateTrDeptInfo();
+    updateTrProjectInfo();
     updateAccountOptions('');
     setSelectValueEnsuring(document.getElementById('trAccountCode'), t.accountCode || '');
+    comboSync('trAccountCode');
+    updateBankAccountOptions('');
+    if (t.bankAccount && document.getElementById('trMethod').value !== 'เงินสด') setSelectValueEnsuring(document.getElementById('trBankAccount'), t.bankAccount);
     document.getElementById('trContact').value = t.contact || '';
     document.getElementById('trDesc').value = t.desc || '';
     document.getElementById('trAmount').value = formatAmountText(Number(t.amount || 0).toFixed(2));
@@ -1159,6 +1361,7 @@
         category: document.getElementById('trCategory').value,
         projectId: document.getElementById('trProjectId').value,
         accountCode: document.getElementById('trAccountCode').value,
+        bankAccount: document.getElementById('trMethod').value === 'เงินสด' ? '' : document.getElementById('trBankAccount').value,
         contact: document.getElementById('trContact').value,
         desc: document.getElementById('trDesc').value,
         amount: amount,
@@ -1200,6 +1403,14 @@
     renderTransactionsTable();
   }
 
+  // คอลัมน์ฝ่ายในตารางรายการ: ป้ายรหัสฝ่าย + ชื่อฝ่าย; รายการเก่าแสดงชื่อหมวดเดิม หรือ -
+  function deptCellHtml(t) {
+    const d = txDept(t);
+    if (d) return `<span class="badge bg-info text-dark">${escHtml(d.id)}</span><div class="small">${escHtml(d.name)}</div>`;
+    const legacy = String((t && t.category) || '').trim();
+    return legacy ? `<span class="text-muted">${escHtml(legacy)}</span>` : '-';
+  }
+
   function renderTransactionsTable() {
     const tbody = document.getElementById('trTableBody');
     tbody.innerHTML = '';
@@ -1221,7 +1432,7 @@
                : all;
     if (list.length === 0) {
       const emptyMsg = trFilter === 'INCOME' ? 'ไม่พบรายการรายรับ' : trFilter === 'EXPENSE' ? 'ไม่พบรายการรายจ่าย' : 'ยังไม่มีรายการรับ-จ่าย';
-      tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">${emptyMsg}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-4">${emptyMsg}</td></tr>`;
       return;
     }
     list.forEach(t => {
@@ -1239,6 +1450,7 @@
         <tr>
           <td class="fw-bold">${t.id}</td><td>${t.date}</td>
           <td><span class="badge ${isIncome ? 'bg-success' : 'bg-danger'}">${t.type} (${t.method})</span></td>
+          <td class="tr-dept-cell">${deptCellHtml(t)}</td>
           <td>${t.desc}</td><td class="text-end fw-bold">${formatMoney(t.amount)}</td>
           <td>${t.fileUrl ? `<a href="${t.fileUrl}" target="_blank" class="btn btn-sm btn-outline-primary py-0">เปิด</a>` : '-'}</td>
           <td>${summaryColHtml}</td>
@@ -1303,6 +1515,10 @@
     const mode = document.getElementById('sumFilterMode').value;
     const onlyUnlocked = document.getElementById('sumOnlyUnlocked').checked;
     const expenseTransactions = appData.transactions.filter(t => t.type === 'รายจ่าย');
+    // ตัวกรองฝ่าย (ทำงานร่วมกับช่วงวันที่/เลขที่ และ "เฉพาะที่ยังไม่ทำใบสรุป"); ยอดยกมานับรายการก่อนช่วงทั้งหมดเหมือนเดิม
+    const deptSel = document.getElementById('sumDeptId');
+    const deptFilter = deptSel ? deptById(deptSel.value) : null;
+    const inDept = t => !deptFilter || (txDept(t) || {}).id === deptFilter.id;
     let openingBal = parseFloat(appData.settings['OPENING_BALANCE']) || 0;
     let beforeList = [], selectedList = [], criteriaText = '';
 
@@ -1311,7 +1527,7 @@
       criteriaText = `ช่วงวันที่: ${startD} ถึง ${endD}`;
       expenseTransactions.forEach(t => {
         if (t.date < startD) beforeList.push(t);
-        else if (t.date >= startD && t.date <= endD && (!onlyUnlocked || !t.summaryId)) selectedList.push(t);
+        else if (t.date >= startD && t.date <= endD && (!onlyUnlocked || !t.summaryId) && inDept(t)) selectedList.push(t);
       });
     } else {
       const startIdx = parseInt(document.getElementById('sumStartId').value) || 0;
@@ -1320,25 +1536,28 @@
       criteriaText = `ช่วงเลขที่: ${expenseTransactions[minI]?.id || '-'} ถึง ${expenseTransactions[maxI]?.id || '-'}`;
       expenseTransactions.forEach((t, idx) => {
         if (idx < minI) beforeList.push(t);
-        else if (idx >= minI && idx <= maxI && (!onlyUnlocked || !t.summaryId)) selectedList.push(t);
+        else if (idx >= minI && idx <= maxI && (!onlyUnlocked || !t.summaryId) && inDept(t)) selectedList.push(t);
       });
     }
 
+    if (deptFilter) criteriaText += ` | ฝ่าย: ${deptFilter.name} (${deptFilter.id})`;
     beforeList.forEach(t => openingBal -= t.amount);
     let totalInc = 0, totalExp = 0;
     const tbody = document.getElementById('sumPreviewBody');
     tbody.innerHTML = '';
     if (selectedList.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger py-3">ไม่พบรายการรายจ่าย</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger py-3">ไม่พบรายการรายจ่าย</td></tr>';
     } else {
       selectedList.forEach((t, i) => {
         const exp = t.amount;
         totalExp += exp;
-        tbody.innerHTML += `<tr><td class="text-center">${i+1}</td><td class="text-center">${t.date}</td><td class="text-center fw-bold">${t.id}</td><td class="text-center">${t.method}</td><td>${t.desc}</td><td class="text-end text-danger fw-bold">${formatMoney(exp)}</td><td>${t.remark || '-'}</td></tr>`;
+        tbody.innerHTML += `<tr><td class="text-center">${i+1}</td><td class="text-center">${t.date}</td><td class="text-center fw-bold">${t.id}</td><td class="text-center">${t.method}</td><td>${escHtml(txDeptText(t))}</td><td>${t.desc}</td><td class="text-end text-danger fw-bold">${formatMoney(exp)}</td><td>${t.remark || '-'}</td></tr>`;
       });
     }
     const closingBal = openingBal - totalExp;
     document.getElementById('printCriteriaText').innerText = criteriaText;
+    const printDept = document.getElementById('printDeptText');
+    if (printDept) printDept.innerText = 'ฝ่าย: ' + (deptFilter ? deptFilter.name + ' (' + deptFilter.id + ')' : 'ทุกฝ่าย');
     document.getElementById('sumOpeningBal').innerText = formatMoney(openingBal);
     document.getElementById('sumTotalExp').innerText = formatMoney(totalExp);
     document.getElementById('sumClosingBal').innerText = formatMoney(closingBal);
@@ -1388,33 +1607,53 @@
     }
   }
 
-  function getReqCountByAmount(amt) {
-    if (amt <= 5000) return 1;
-    if (amt <= 30000) return 2;
-    if (amt <= 100000) return 3;
-    return 4;
+  function updateReqDeptInfo() {
+    const d = deptById(document.getElementById('reqDeptId').value);
+    const info = document.getElementById('reqDeptInfo');
+    if (info) info.innerHTML = d ? deptBudgetSummaryHtml(d) + `<br>ผู้มีสิทธิ์ลงมติ: ${d.members.map(m => escHtml(m.name)).join(', ')}` : '';
+    const hint = document.getElementById('reqMatrixHint');
+    if (hint) hint.innerText = d ? `${d.name}: ต้องเห็นชอบ ${d.required} ใน ${d.total} คน` : 'เลือกฝ่ายเพื่อดูเกณฑ์อนุมัติ';
+  }
+
+  function onReqDeptChange() {
+    renderProjectDropdowns();
+    updateReqDeptInfo();
+    checkApprovalMatrixAndBudget();
+  }
+
+  // เลือกโครงการแล้วให้ฝ่ายตามโครงการนั้นอัตโนมัติ (โครงการสังกัดฝ่ายเดียวเสมอ)
+  function onReqProjectChange() {
+    const prj = appData.projects.find(p => p.id === document.getElementById('reqProjectId').value);
+    if (prj && prj.deptId && document.getElementById('reqDeptId').value !== prj.deptId) {
+      document.getElementById('reqDeptId').value = prj.deptId;
+      renderProjectDropdowns(undefined, prj.id);
+      updateReqDeptInfo();
+    }
+    checkApprovalMatrixAndBudget();
   }
 
   function checkApprovalMatrixAndBudget() {
     const amt = parseFloat(document.getElementById('reqAmount').value) || 0;
-    const count = amt > 0 ? getReqCountByAmount(amt) : 0;
-    document.getElementById('reqMatrixHint').innerText = `กรรมการต้องอนุมัติ: ${count} ท่าน (จาก 7 ท่าน)`;
+    updateReqDeptInfo();
 
     const prjId = document.getElementById('reqProjectId').value;
     const alertBox = document.getElementById('reqBudgetAlert');
-    if (!prjId || amt <= 0) { alertBox.style.display = 'none'; return ''; }
-    const prj = appData.projects.find(p => p.id === prjId);
-    if (!prj) return '';
-    const projected = prj.totalPaid + prj.totalPending + amt;
-    if (projected > prj.budget) {
-      const msg = `เกินงบประมาณโครงการ "${prj.name}" อยู่ ${formatMoney(projected - prj.budget)} บาท`;
-      alertBox.style.display = 'block';
-      alertBox.innerHTML = `⚠️ ${msg}`;
-      return msg;
-    } else {
-      alertBox.style.display = 'none';
-      return '';
+    const warnings = [];
+    const dept = deptById(document.getElementById('reqDeptId').value);
+    if (amt > 0 && dept && dept.budgetType === 'FIXED') {
+      const projectedDept = dept.totalPaid + dept.totalPending + amt;
+      if (projectedDept > dept.budget) warnings.push(`เกินงบประมาณ "${dept.name}" อยู่ ${formatMoney(projectedDept - dept.budget)} บาท`);
     }
+    const prj = prjId ? appData.projects.find(p => p.id === prjId) : null;
+    if (prj && amt > 0) {
+      const projected = prj.totalPaid + prj.totalPending + amt;
+      if (projected > prj.budget) warnings.push(`เกินงบประมาณโครงการ "${prj.name}" อยู่ ${formatMoney(projected - prj.budget)} บาท`);
+    }
+    if (warnings.length === 0) { alertBox.style.display = 'none'; return ''; }
+    const msg = warnings.join(' | ');
+    alertBox.style.display = 'block';
+    alertBox.innerHTML = `⚠️ ${escHtml(msg)}`;
+    return msg;
   }
 
   // ===== ช่องแนบไฟล์หลักฐานแท็บ 3: ปุ่มถ่ายรูป + ปุ่มเลือกไฟล์/อัลบั้ม (ทำงานเหมือนแท็บ 1 ใช้ตัวตรวจ/ตัวย่อรูปเดียวกัน) =====
@@ -1481,6 +1720,7 @@
       alert('กรุณาแนบไฟล์หลักฐาน (ถ่ายรูปหรือเลือกไฟล์)');
       return;
     }
+    if (!document.getElementById('reqDeptId').value) { alert('กรุณาเลือกฝ่ายที่ขอเบิก'); return; }
     const warningMsg = checkApprovalMatrixAndBudget();
     if (warningMsg && !confirm(`⚠️ ${warningMsg}\n\nต้องการส่งคำขอต่อหรือไม่?`)) return;
 
@@ -1495,6 +1735,8 @@
         title: document.getElementById('reqTitle').value,
         summaryId: document.getElementById('reqSummaryId').value,
         amount: document.getElementById('reqAmount').value,
+        deptId: document.getElementById('reqDeptId').value,
+        accountCode: document.getElementById('reqAccountCode').value,
         projectId: document.getElementById('reqProjectId').value,
         budgetWarning: warningMsg,
         fileData: fileObj.data, fileName: fileObj.name, fileMime: fileObj.mime
@@ -1502,7 +1744,7 @@
       google.script.run.withSuccessHandler(res => {
         restoreBtn();
         alert(res.message);
-        if (res.success) { document.getElementById('approvalForm').reset(); clearReqAttachment(); loadAllData(); }
+        if (res.success) { document.getElementById('approvalForm').reset(); clearReqAttachment(); updateReqDeptInfo(); updateReqAccountOptions(); loadAllData(); }
       }).withFailureHandler(onFail).submitApprovalRequest(payload);
     } catch (err) { restoreBtn(); alert(err.message); }
   }
@@ -1703,11 +1945,6 @@
     pruneCertSelection();
     document.getElementById('pendingBadge').innerText = appData.approvals.filter(a => a.status === 'รออนุมัติ').length;
 
-    const comSelect = document.getElementById('voteCommitteeId');
-    comSelect.innerHTML = '<option value="">-- เลือกรายชื่อกรรมการ --</option>';
-    appData.committees.filter(c => !isAdminRole(c.role))
-      .forEach(c => comSelect.innerHTML += `<option value="${c.id}">${c.name} (${c.role})</option>`);
-
     const list = getVisibleApprovals();
     if (list.length === 0) {
       container.innerHTML = appData.approvals.length === 0
@@ -1755,6 +1992,14 @@
           🖨️ พิมพ์ใบรับรองการอนุมัติ (Approval Certificate)
         </button>` : '';
 
+      // ฝ่ายที่ขอเบิก: ป้ายฝ่าย + รายชื่อผู้มีสิทธิ์ลงมติ + สถานะคะแนนเสียง (คำขอเก่าก่อนมีฝ่ายไม่แสดงส่วนนี้)
+      const aDept = deptById(a.deptId);
+      const rejectCount = (a.auditTrail || []).filter(l => l.decision === 'ไม่อนุมัติ').length;
+      const deptHtml = aDept ? `
+          <div class="small mt-1"><span class="badge bg-info text-dark">${escHtml(aDept.name)}</span>
+            <span class="badge bg-light text-dark border">เห็นชอบ ${a.curCount}/${a.reqCount} คน${rejectCount ? ' · ไม่เห็นชอบ ' + rejectCount + ' คน' : ''}</span></div>
+          <div class="small text-muted">ผู้มีสิทธิ์ลงมติ: ${aDept.members.map(m => escHtml(m.name)).join(', ')}</div>` : '';
+
       container.innerHTML += `
         <div id="req-card-${a.reqId}" class="border rounded p-3 mb-3 bg-white shadow-sm">
           <div class="d-flex justify-content-between align-items-start">
@@ -1766,6 +2011,8 @@
               <span class="fw-bold text-primary">Ref: ${a.reqId}</span>
               <span class="text-muted small ms-2">วันที่: ${a.reqDate} | ผู้ขอ: ${a.requester}</span>
               <h6 class="fw-bold mt-1 mb-1">${a.title}</h6>
+              ${deptHtml}
+              ${a.accountCode ? `<div class="small text-secondary">รหัสและหมวดบัญชี: <b>${escHtml(a.accountCode)}</b></div>` : ''}
               ${a.summaryId !== '-' ? `<div class="small text-secondary">ใบสรุป: <b>${a.summaryId}</b>${voucherBadge}</div>` : ''}
             </div>
             <div class="text-end">
@@ -1797,8 +2044,20 @@
     }).markApprovalPaid(reqId);
   }
 
+  // รายชื่อผู้ลงมติ: เฉพาะอนุกรรมการของฝ่ายที่ขอเบิก (คำขอเก่าไม่มีฝ่าย = กรรมการทุกคนที่ไม่ใช่ Admin) — ไม่แสดง Admin
+  function populateVoteMembers(reqId) {
+    const req = appData.approvals.find(a => a.reqId === reqId);
+    const reqDept = req ? deptById(req.deptId) : null;
+    const comSelect = document.getElementById('voteCommitteeId');
+    comSelect.innerHTML = '<option value="">-- เลือกรายชื่อกรรมการ --</option>';
+    appData.committees
+      .filter(c => !isAdminRole(c.role) && (!reqDept || reqDept.members.some(m => m.id === c.id)))
+      .forEach(c => comSelect.innerHTML += `<option value="${escHtml(c.id)}">${escHtml(c.name)} (${escHtml(c.role)})</option>`);
+  }
+
   let voteModalInstance = null;
   function openVoteModal(reqId, decision, title, amount) {
+    populateVoteMembers(reqId);
     document.getElementById('voteReqId').value = reqId;
     document.getElementById('voteDecision').value = decision;
     document.getElementById('votePin').value = '';
@@ -1861,34 +2120,71 @@
     certModalInstance.show();
   }
 
-  function renderProjectDropdowns() {
+  // keepTrProject / keepReqProject: บังคับให้ตัวเลือกโครงการนี้อยู่ในรายการเสมอ (เช่น ตอนแก้ไขรายการเก่า)
+  function renderProjectDropdowns(keepTrProject, keepReqProject) {
     const trSel = document.getElementById('trProjectId'), reqSel = document.getElementById('reqProjectId');
-    const trPrev = trSel.value;
+    const trPrev = keepTrProject !== undefined ? keepTrProject : trSel.value;
+    const reqPrev = keepReqProject !== undefined ? keepReqProject : reqSel.value;
+    // โครงการแสดงเฉพาะที่สังกัดฝ่ายที่เลือก (โครงการเก่าที่ยังไม่กำหนดฝ่าย และหมวดเก่าที่ไม่ใช่ฝ่าย แสดงทั้งหมดเพื่อไม่ให้ข้อมูลเดิมหาย)
+    const valOf = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+    const trDept = deptByName(valOf('trCategory'));
+    const reqDept = deptById(valOf('reqDeptId'));
+    const visible = (p, dept, keep) => !dept || !p.deptId || p.deptId === dept.id || p.id === keep;
     trSel.innerHTML = '<option value="">-- ไม่ระบุโครงการ --</option>';
     reqSel.innerHTML = '<option value="">-- ไม่ผูกกับโครงการ --</option>';
     appData.projects.forEach(p => {
-      const opt = `<option value="${p.id}">${p.id}: ${p.name} (คงเหลือ ${formatMoney(p.remaining)} บ.)</option>`;
-      // แท็บ 1: แสดงยอดบริจาค/รายรับสะสมที่รับเข้าโครงการ; แท็บ 3: คงแสดงยอดคงเหลือไว้ตรวจสอบงบก่อนเบิกจ่าย
-      trSel.innerHTML += `<option value="${p.id}">${p.id}: ${p.name} (ยอดบริจาครวม ${formatMoney(p.totalFunded || 0)} บ.)</option>`;
-      reqSel.innerHTML += opt;
+      const rem = `คงเหลือ ${formatMoney(p.remaining)} บ.`;
+      const deptTag = p.deptName ? '' : ' [ยังไม่กำหนดฝ่าย]';
+      // แท็บ 1: แสดงยอดคงเหลือของโครงการ + ยอดบริจาค/รายรับสะสมที่รับเข้าโครงการ; แท็บ 3: แสดงยอดคงเหลือไว้ตรวจสอบงบก่อน
+      if (visible(p, trDept, trPrev)) trSel.innerHTML += `<option value="${escHtml(p.id)}">${escHtml(p.id)}: ${escHtml(p.name)} (ยอดบริจาครวม ${formatMoney(p.totalFunded || 0)} บ.)${deptTag}</option>`;
+      if (visible(p, reqDept, reqPrev)) reqSel.innerHTML += `<option value="${escHtml(p.id)}">${escHtml(p.id)}: ${escHtml(p.name)} (${rem})${deptTag}</option>`;
     });
     trSel.value = trPrev;
+    reqSel.value = reqPrev;
+    updateTrProjectInfo();
   }
 
   function handleSaveProject(e) {
     e.preventDefault();
     const btn = document.getElementById('btnSavePrj');
+    if (!document.getElementById('prjDeptId').value) { alert('กรุณาเลือกฝ่ายที่โครงการสังกัด'); return; }
     btn.disabled = true;
     google.script.run.withSuccessHandler(res => {
       btn.disabled = false;
       alert(res.message);
-      document.getElementById('projectForm').reset();
+      if (res.success) document.getElementById('projectForm').reset();
       loadAllData();
     }).saveNewProject({
+      deptId: document.getElementById('prjDeptId').value,
       name: document.getElementById('prjName').value,
       budget: document.getElementById('prjBudget').value,
       remark: document.getElementById('prjRemark').value
     });
+  }
+
+  // ตารางติดตามงบประมาณรายฝ่าย (9 ฝ่าย): งบที่กำหนด / จ่ายจริงสะสม / รออนุมัติ / คงเหลือ
+  function renderDeptBudgetView() {
+    const box = document.getElementById('deptBudgetContainer');
+    if (!box) return;
+    const list = getDepartments();
+    if (list.length === 0) { box.innerHTML = '<div class="text-center text-muted py-3">ไม่พบข้อมูลฝ่าย</div>'; return; }
+    box.innerHTML = `
+      <div class="table-responsive">
+        <table class="table table-sm table-bordered align-middle small mb-0">
+          <thead class="table-light"><tr><th>ฝ่าย</th><th class="text-end">งบประมาณ</th><th class="text-end">จ่ายจริงสะสม</th><th class="text-end">รออนุมัติ</th><th class="text-end">คงเหลือ</th></tr></thead>
+          <tbody>${list.map(d => {
+            const fixed = d.budgetType === 'FIXED';
+            const pct = fixed && d.budget > 0 ? Math.min(100, Math.round((d.totalPaid / d.budget) * 100)) : 0;
+            return `<tr data-dept="${escHtml(d.id)}">
+              <td><b>${escHtml(d.id)}</b> ${escHtml(d.name)}<div class="text-muted">อนุกรรมการ ${d.total} ท่าน · เห็นชอบ ${d.required} ท่าน</div></td>
+              <td class="text-end">${fixed ? formatMoney(d.budget) + ' บ.' : '<span class="badge bg-warning text-dark">' + escHtml(d.budgetText) + '</span>'}</td>
+              <td class="text-end text-danger fw-bold">${formatMoney(d.totalPaid)} บ.</td>
+              <td class="text-end">${formatMoney(d.totalPending)} บ.</td>
+              <td class="text-end ${fixed && d.remaining < 0 ? 'text-danger fw-bold' : 'text-success'}">${fixed ? formatMoney(d.remaining) + ' บ.' + (d.remaining < 0 ? ' ⚠️ เกินงบ' : '') + '<div class="progress mt-1" style="height:6px;"><div class="progress-bar ' + (d.remaining < 0 ? 'bg-danger' : 'bg-success') + '" style="width:' + pct + '%"></div></div>' : '-'}</td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table>
+      </div>`;
   }
 
   function renderBudgetProjectsView() {
@@ -1923,7 +2219,7 @@
       container.innerHTML += `
         <div class="border rounded p-3 mb-3 bg-white">
           <div class="d-flex justify-content-between align-items-center mb-2">
-            <div><span class="badge bg-primary">${p.id}</span> <span class="fw-bold ms-1">${p.name}</span></div>
+            <div><span class="badge bg-primary">${p.id}</span> <span class="fw-bold ms-1">${p.name}</span> ${p.deptName ? '<span class="badge bg-info text-dark ms-1">' + escHtml(p.deptName) + '</span>' : '<span class="badge bg-secondary ms-1">ยังไม่กำหนดฝ่าย</span>'}</div>
             <div>
               ${isOver ? '<span class="badge bg-danger me-1">⚠️ เกินงบประมาณ!</span>' : ''}
               <button type="button" class="btn btn-sm btn-outline-primary py-0 fw-bold" data-id="${p.id}" onclick="openExpandModal(this.dataset.id)">➕ ขยายวงเงิน</button>
