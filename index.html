@@ -499,6 +499,15 @@
             <h5 class="fw-bold mb-3">🏛️ ติดตามงบประมาณแยกตามฝ่าย (คณะอนุกรรมการ 9 ฝ่าย)</h5>
             <div id="deptBudgetContainer"></div>
           </div>
+          <div class="card p-4 mb-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+              <h5 class="fw-bold mb-0">📋 รายการโครงการย่อยและงบประมาณรายโครงการ</h5>
+              <select class="form-select form-select-sm w-auto" id="prjTableDept" onchange="renderProjectTable()">
+                <option value="">-- ทุกฝ่าย --</option>
+              </select>
+            </div>
+            <div id="projectTableContainer"></div>
+          </div>
           <div class="card p-4">
             <h5 class="fw-bold mb-3">📈 ติดตามรายจ่ายย้อนหลังเทียบ Budget</h5>
             <div id="budgetProjectsContainer"></div>
@@ -721,6 +730,7 @@
     renderSummarySelectors();
     renderApprovalsView();
     renderDeptBudgetView();
+    renderProjectTable();
     renderBudgetProjectsView();
   }
 
@@ -755,6 +765,7 @@
 
   function renderDeptSelectors() {
     fillDeptSelect(document.getElementById('sumDeptId'), 'id', '-- ทุกฝ่าย --');
+    fillDeptSelect(document.getElementById('prjTableDept'), 'id', '-- ทุกฝ่าย --');
     fillDeptSelect(document.getElementById('trCategory'), 'name');
     fillDeptSelect(document.getElementById('reqDeptId'), 'id');
     fillDeptSelect(document.getElementById('prjDeptId'), 'id');
@@ -2183,6 +2194,35 @@
               <td class="text-end ${fixed && d.remaining < 0 ? 'text-danger fw-bold' : 'text-success'}">${fixed ? formatMoney(d.remaining) + ' บ.' + (d.remaining < 0 ? ' ⚠️ เกินงบ' : '') + '<div class="progress mt-1" style="height:6px;"><div class="progress-bar ' + (d.remaining < 0 ? 'bg-danger' : 'bg-success') + '" style="width:' + pct + '%"></div></div>' : '-'}</td>
             </tr>`;
           }).join('')}</tbody>
+        </table>
+      </div>`;
+  }
+
+  // ตารางโครงการย่อยและงบรายโครงการ (ข้อมูลจากชีต Projects_Budget + ยอดจากรายการจริง) กรองตามฝ่ายได้
+  function renderProjectTable() {
+    const box = document.getElementById('projectTableContainer');
+    if (!box) return;
+    const sel = document.getElementById('prjTableDept');
+    const deptId = sel ? sel.value : '';
+    const list = (appData.projects || []).filter(p => !deptId || p.deptId === deptId);
+    if (list.length === 0) { box.innerHTML = '<div class="text-center text-muted py-3">ไม่พบโครงการ' + (deptId ? 'ในฝ่ายที่เลือก' : '') + '</div>'; return; }
+    const sum = k => list.reduce((t, p) => t + (Number(p[k]) || 0), 0);
+    const base = p => p.baseBudget !== undefined ? p.baseBudget : p.budget;
+    box.innerHTML = `
+      <div class="table-responsive">
+        <table class="table table-sm table-bordered align-middle small mb-0">
+          <thead class="table-light text-center"><tr><th>รหัสโครงการ</th><th>ฝ่ายที่สังกัด</th><th>ชื่อโครงการ</th><th class="text-end">งบประมาณตั้งต้น</th><th class="text-end">ยอดบริจาคสมทบ</th><th class="text-end">จ่ายจริงสะสม</th><th class="text-end">รออนุมัติ</th><th class="text-end">คงเหลือ</th><th>หมายเหตุ</th></tr></thead>
+          <tbody>${list.map(p => `<tr data-project="${escHtml(p.id)}">
+            <td class="fw-bold">${escHtml(p.id)}</td>
+            <td>${p.deptName ? escHtml(p.deptName) : '<span class="text-muted">-</span>'}</td>
+            <td>${escHtml(p.name)}</td>
+            <td class="text-end">${formatMoney(base(p))}</td>
+            <td class="text-end">${formatMoney(p.totalFunded)}</td>
+            <td class="text-end text-danger">${formatMoney(p.totalPaid)}</td>
+            <td class="text-end">${formatMoney(p.totalPending)}</td>
+            <td class="text-end fw-bold ${p.remaining < 0 ? 'text-danger' : 'text-success'}">${formatMoney(p.remaining)}</td>
+            <td>${escHtml(p.remark || '-')}</td></tr>`).join('')}</tbody>
+          <tfoot class="table-light fw-bold"><tr><td colspan="3" class="text-end">รวม ${list.length} โครงการ</td><td class="text-end">${formatMoney(list.reduce((t, p) => t + (Number(base(p)) || 0), 0))}</td><td class="text-end">${formatMoney(sum('totalFunded'))}</td><td class="text-end">${formatMoney(sum('totalPaid'))}</td><td class="text-end">${formatMoney(sum('totalPending'))}</td><td class="text-end">${formatMoney(sum('remaining'))}</td><td></td></tr></tfoot>
         </table>
       </div>`;
   }
